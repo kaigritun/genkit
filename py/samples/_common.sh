@@ -34,8 +34,10 @@ print_banner() {
     local content="${emoji} ${title} ${emoji}"
     local content_len=${#content}
     local padding=$(( (65 - content_len) / 2 ))
-    local left_pad=$(printf '%*s' "$padding" '')
-    local right_pad=$(printf '%*s' "$((65 - content_len - padding))" '')
+    local left_pad
+    left_pad=$(printf '%*s' "$padding" '')
+    local right_pad
+    right_pad=$(printf '%*s' "$((65 - content_len - padding))" '')
     
     echo -e "${BLUE}"
     echo "╔═══════════════════════════════════════════════════════════════╗"

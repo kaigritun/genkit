@@ -1,0 +1,23 @@
+# Ignore local dev files, caches, and build artifacts.
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.env
+.git/
+.gitignore
+*.egg-info/
+dist/
+build/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Deployment scripts and configs (not needed in the container).
+deploy_*.sh
+test_endpoints.sh
+fly.toml
+app.yaml
+justfile
+README.md
+LICENSE

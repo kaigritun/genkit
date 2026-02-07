@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Deploy to Google Cloud Run
+# ==========================
+#
+# Builds the container from source using Cloud Build and deploys it to
+# Cloud Run. Cloud Run sets the PORT env var automatically and auto-scales
+# to zero when idle.
+#
+# Prerequisites:
+#   - gcloud CLI installed and authenticated
+#   - GEMINI_API_KEY set in your environment
+#   - A GCP project with Cloud Run and Cloud Build APIs enabled
+#
+# Usage:
+#   ./deploy_cloudrun.sh                          # Interactive project selection
+#   ./deploy_cloudrun.sh --project=my-project     # Explicit project
+#   ./deploy_cloudrun.sh --region=europe-west1    # Non-default region
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+SERVICE_NAME="genkit-fastapi"
+REGION="${REGION:-us-central1}"
+PROJECT=""
+
+# Parse arguments.
+for arg in "$@"; do
+  case "$arg" in
+    --project=*) PROJECT="${arg#*=}" ;;
+    --region=*) REGION="${arg#*=}" ;;
+    --help|-h)
+      echo "Usage: ./deploy_cloudrun.sh [--project=PROJECT] [--region=REGION]"
+      echo ""
+      echo "Environment variables:"
+      echo "  GEMINI_API_KEY    Required. Your Gemini API key."
+      echo "  REGION            Cloud Run region (default: us-central1)."
+      echo ""
+      echo "Options:"
+      echo "  --project=ID      GCP project ID."
+      echo "  --region=REGION   Cloud Run region (overrides REGION env var)."
+      exit 0
+      ;;
+  esac
+done
+
+# Validate GEMINI_API_KEY.
+if [[ -z "${GEMINI_API_KEY:-}" ]]; then
+  echo "ERROR: GEMINI_API_KEY is not set."
+  echo "Get one from https://aistudio.google.com/apikey"
+  exit 1
+fi
+
+# Build project flag.
+PROJECT_FLAG=""
+if [[ -n "$PROJECT" ]]; then
+  PROJECT_FLAG="--project=${PROJECT}"
+fi
+
+echo "🚀 Deploying ${SERVICE_NAME} to Cloud Run (${REGION})..."
+echo ""
+
+# Deploy from source — Cloud Build creates the container image.
+# shellcheck disable=SC2086
+gcloud run deploy "${SERVICE_NAME}" \
+  ${PROJECT_FLAG} \
+  --source . \
+  --region "${REGION}" \
+  --set-env-vars "GEMINI_API_KEY=${GEMINI_API_KEY}" \
+  --allow-unauthenticated \
+  --min-instances 0 \
+  --max-instances 2 \
+  --memory 512Mi \
+  --cpu 1
+
+echo ""
+echo "✅ Deployed! Get the URL with:"
+# shellcheck disable=SC2086
+echo "   gcloud run services describe ${SERVICE_NAME} ${PROJECT_FLAG} --region ${REGION} --format 'value(status.url)'"

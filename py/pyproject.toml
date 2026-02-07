@@ -132,41 +132,42 @@ default-groups = ["dev", "lint"]
 
 [tool.uv.sources]
 # Samples (alphabetical by package name from pyproject.toml)
-dev-local-vectorstore-hello                  = { workspace = true }
-framework-context-demo                       = { workspace = true }
-framework-dynamic-tools-demo                 = { workspace = true }
-framework-evaluator-demo                     = { workspace = true }
-framework-format-demo                        = { workspace = true }
-framework-middleware-demo                     = { workspace = true }
-framework-prompt-demo                        = { workspace = true }
-framework-realtime-tracing-demo              = { workspace = true }
-framework-restaurant-demo                    = { workspace = true }
-framework-tool-interrupts                    = { workspace = true }
-provider-amazon-bedrock-hello                = { workspace = true }
-provider-anthropic-hello                     = { workspace = true }
-provider-cloudflare-workers-ai-hello         = { workspace = true }
-provider-compat-oai-hello                    = { workspace = true }
-provider-deepseek-hello                      = { workspace = true }
-provider-firestore-retriever                 = { workspace = true }
-provider-google-genai-code-execution         = { workspace = true }
-provider-google-genai-context-caching        = { workspace = true }
-provider-google-genai-hello                  = { workspace = true }
-provider-google-genai-media-models-demo      = { workspace = true }
-provider-google-genai-vertexai-hello         = { workspace = true }
-provider-google-genai-vertexai-image         = { workspace = true }
-provider-huggingface-hello                   = { workspace = true }
-provider-microsoft-foundry-hello             = { workspace = true }
-provider-mistral-hello                       = { workspace = true }
-provider-observability-hello                 = { workspace = true }
-provider-ollama-hello                        = { workspace = true }
-provider-vertex-ai-model-garden              = { workspace = true }
-provider-vertex-ai-vector-search-bigquery    = { workspace = true }
-provider-vertex-ai-vector-search-firestore   = { workspace = true }
-provider-vertex-ai-rerank-eval               = { workspace = true }
-provider-xai-hello                           = { workspace = true }
-web-flask-hello                              = { workspace = true }
-web-multi-server                             = { workspace = true }
-web-short-n-long                             = { workspace = true }
+dev-local-vectorstore-hello                = { workspace = true }
+framework-context-demo                     = { workspace = true }
+framework-dynamic-tools-demo               = { workspace = true }
+framework-evaluator-demo                   = { workspace = true }
+framework-format-demo                      = { workspace = true }
+framework-middleware-demo                  = { workspace = true }
+framework-prompt-demo                      = { workspace = true }
+framework-realtime-tracing-demo            = { workspace = true }
+framework-restaurant-demo                  = { workspace = true }
+framework-tool-interrupts                  = { workspace = true }
+provider-amazon-bedrock-hello              = { workspace = true }
+provider-anthropic-hello                   = { workspace = true }
+provider-cloudflare-workers-ai-hello       = { workspace = true }
+provider-compat-oai-hello                  = { workspace = true }
+provider-deepseek-hello                    = { workspace = true }
+provider-firestore-retriever               = { workspace = true }
+provider-google-genai-code-execution       = { workspace = true }
+provider-google-genai-context-caching      = { workspace = true }
+provider-google-genai-hello                = { workspace = true }
+provider-google-genai-media-models-demo    = { workspace = true }
+provider-google-genai-vertexai-hello       = { workspace = true }
+provider-google-genai-vertexai-image       = { workspace = true }
+provider-huggingface-hello                 = { workspace = true }
+provider-microsoft-foundry-hello           = { workspace = true }
+provider-mistral-hello                     = { workspace = true }
+provider-observability-hello               = { workspace = true }
+provider-ollama-hello                      = { workspace = true }
+provider-vertex-ai-model-garden            = { workspace = true }
+provider-vertex-ai-rerank-eval             = { workspace = true }
+provider-vertex-ai-vector-search-bigquery  = { workspace = true }
+provider-vertex-ai-vector-search-firestore = { workspace = true }
+provider-xai-hello                         = { workspace = true }
+web-fastapi-hello                          = { workspace = true }
+web-flask-hello                            = { workspace = true }
+web-multi-server                           = { workspace = true }
+web-short-n-long                           = { workspace = true }
 # Core packages
 genkit = { workspace = true }
 # Plugins (alphabetical)
@@ -394,10 +395,10 @@ root = [
   "plugins/vertex-ai/src",
   "plugins/xai/src",
   # Samples
-  ".",                      # For samples.shared imports
-  "samples/framework-evaluator-demo", # For evaluator_demo package imports
+  ".",                                     # For samples.shared imports
+  "samples/framework-evaluator-demo",      # For evaluator_demo package imports
   "samples/framework-restaurant-demo/src", # For restaurant demo sample imports
-  "plugins/mcp/tests",      # For fakes module imports in tests
+  "plugins/mcp/tests",                     # For fakes module imports in tests
 ]
 
 # Pyright type checking configuration.
