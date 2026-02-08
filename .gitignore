@@ -33,7 +33,6 @@ samples/**/.genkit
 go/**/.genkit
 ui-debug.log
 firebase-debug.log
-**/*.env
 # RAG sample files
 js/testapps/rag/*.json
 !js/testapps/rag/package.json

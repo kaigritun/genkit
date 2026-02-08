@@ -17,8 +17,8 @@
 # Multi-stage Dockerfile for deploying the FastAPI + Genkit sample.
 #
 # Usage (podman preferred, docker also works):
-#   podman build -t genkit-fastapi .
-#   podman run -p 8080:8080 -e GEMINI_API_KEY=<key> genkit-fastapi
+#   podman build -t genkit-asgi .
+#   podman run -p 8080:8080 -e GEMINI_API_KEY=<key> genkit-asgi
 #
 # The app listens on $PORT (default 8080), which is the convention for
 # Cloud Run, App Engine Flex, and other PaaS platforms.

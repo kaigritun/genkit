@@ -1,8 +1,12 @@
-# FastAPI + Genkit Integration Sample
+# Genkit + ASGI Integration Sample
 
-This sample demonstrates how to serve Genkit AI flows via
-[FastAPI](https://fastapi.tiangolo.com/), exercising several core Genkit
+This sample demonstrates how to serve Genkit AI flows via ASGI web frameworks
+— [FastAPI](https://fastapi.tiangolo.com/) or
+[Litestar](https://docs.litestar.dev/) — exercising several core Genkit
 capabilities in a real web-server context.
+
+**This sample is designed to be self-contained and copyable as a template
+for your own Genkit + ASGI projects.**
 
 ## Genkit Features Demonstrated
 
@@ -18,24 +22,44 @@ capabilities in a real web-server context.
 | **Dotprompt** | `ai.prompt()` | `/review-code` — .prompt file with template + schema |
 | **Traced steps** | `ai.run()` | `sanitize-input` sub-span inside `translate_text` |
 | **ASGI server** | `--server` CLI | granian (default, Rust) or uvicorn + uvloop |
+| **Framework choice** | `--framework` CLI | FastAPI (default) or Litestar |
 
 ## Architecture
 
 ```
-┌──────────────┐         ┌──────────────┐         ┌──────────────┐
-│  HTTP Client │───POST─▶│   FastAPI    │────────▶│  Genkit Flow │
-│  (curl, etc.)│         │    :8080     │         │  ai.generate │
-└──────────────┘         └──────┬───────┘         └──────┬───────┘
-                                │                        │
-                                │  prompts/ auto-loaded  ▼
-                                │                 ┌──────────────┐
-                                │                 │  Gemini API  │
-                                │                 └──────────────┘
-                                │
-                         ┌──────┴───────┐
-                         │  Genkit DevUI│  (dev mode only)
-                         │    :4000     │  flows, traces, debugging
-                         └──────────────┘
+                        ┌──────────────┐
+                   ┌───▶│   FastAPI    │───┐
+┌──────────────┐   │    └──────────────┘   │    ┌──────────────┐
+│  HTTP Client │───┤                       ├───▶│  Genkit Flow │
+│  (curl, etc.)│   │    ┌──────────────┐   │    │  ai.generate │
+└──────────────┘   └───▶│   Litestar   │───┘    └──────┬───────┘
+                        └──────────────┘               │
+                     --framework selects one    ┌──────┴───────┐
+                                                │  Gemini API  │
+                        ┌──────────────┐        └──────────────┘
+                        │  Genkit DevUI│
+                        │    :4000     │  (dev mode only)
+                        └──────────────┘
+```
+
+## Module Structure
+
+```
+src/
+├── __init__.py          — Package marker
+├── __main__.py          — python -m src entry point
+├── app_init.py          — Genkit singleton, platform telemetry
+├── config.py            — Settings, env-file handling, CLI parsing
+├── flows.py             — Genkit tools and flows
+├── frameworks/
+│   ├── __init__.py      — Framework adapter package
+│   ├── fastapi_app.py   — FastAPI app factory + routes
+│   └── litestar_app.py  — Litestar app factory + routes
+├── logging.py           — Structured logging (Rich + structlog)
+├── main.py              — CLI entry point
+├── schemas.py           — Pydantic input/output models
+├── server.py            — ASGI server helpers (uvicorn / granian)
+└── telemetry.py         — OpenTelemetry OTLP instrumentation
 ```
 
 ## Endpoints
@@ -52,8 +76,7 @@ capabilities in a real web-server context.
 | `POST` | `/review-code` | Code review via Dotprompt (.prompt file) |
 | `POST` | `/chat` | Pirate captain persona (system prompt) |
 | `GET`  | `/health` | Health check |
-| `GET`  | `/docs` | Swagger UI (auto-generated, auto-opened) |
-| `GET`  | `/redoc` | ReDoc (auto-generated) |
+| `GET`  | `/docs` | Swagger UI (FastAPI) or Schema (Litestar) |
 
 ## Setup
 
@@ -72,19 +95,19 @@ For local dev / staging / prod separation, use
 [dotenvx](https://dotenvx.com/) or a `.env` file:
 
 ```bash
-# .env.local (git-ignored, local development)
+# .local.env (git-ignored, local development)
 GEMINI_API_KEY=AIza...
 
-# .env.staging
+# .staging.env
 GEMINI_API_KEY=AIza_staging_key...
 
-# .env.production
+# .production.env
 GEMINI_API_KEY=AIza_prod_key...
 ```
 
 ```bash
 # Load a specific environment
-dotenvx run -f .env.staging -- ./run.sh
+dotenvx run -f .staging.env -- ./run.sh
 ```
 
 For deployed environments, use the platform's native secrets instead
@@ -93,45 +116,53 @@ For deployed environments, use the platform's native secrets instead
 ## Run Locally (Dev Mode)
 
 ```bash
-./run.sh
+./run.sh                            # FastAPI + granian (default)
+./run.sh --framework litestar       # Litestar + granian
+./run.sh --server uvicorn           # FastAPI + uvicorn
+./run.sh --framework litestar --server uvicorn  # Litestar + uvicorn
 ```
 
 This starts:
-- **FastAPI** (via granian) on `http://localhost:8080` — your API server
+- **ASGI app** (via granian) on `http://localhost:8080` — your API server
 - **Genkit DevUI** on `http://localhost:4000` — flow debugging
 - **Swagger UI** auto-opens in your browser at `http://localhost:8080/docs`
 
 ### CLI Options
 
 ```
-python src/main.py [OPTIONS]
+python -m src [OPTIONS]
 ```
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--env ENV` | *(none)* | Load `.env.ENV` on top of `.env` (e.g. `--env staging`) |
+| `--framework {fastapi,litestar}` | `fastapi` | ASGI framework to use |
 | `--server {granian,uvicorn}` | `granian` | ASGI server to use |
+| `--env ENV` | *(none)* | Load `.<ENV>.env` on top of `.env` (e.g. `--env staging`) |
 | `--port PORT` | `$PORT` or `8080` | Port to listen on |
+| `--no-telemetry` | *(off)* | Disable all telemetry export |
+| `--otel-endpoint URL` | *(none)* | OpenTelemetry collector endpoint |
+| `--otel-protocol` | `http/protobuf` | OTLP export protocol |
+| `--otel-service-name` | `genkit-asgi-hello` | Service name in traces |
 
 **Configuration priority** (highest wins):
 
-1. CLI arguments (`--port`, `--server`)
+1. CLI arguments (`--port`, `--server`, `--framework`)
 2. Environment variables (`export GEMINI_API_KEY=...`)
-3. `.env.{env}` file (via `--env`)
+3. `.<env>.env` file (via `--env`)
 4. `.env` file (shared defaults)
 5. Settings defaults
 
 **Examples:**
 
 ```bash
-# Default: granian on port 8080, load .env
-python src/main.py
+# Default: FastAPI + granian on port 8080, load .env
+python -m src
 
-# Load staging config (.env + .env.staging)
-python src/main.py --env staging
+# Litestar with staging config (.env + .staging.env)
+python -m src --framework litestar --env staging
 
 # Production with uvicorn on custom port
-python src/main.py --env production --server uvicorn --port 9090
+python -m src --env production --server uvicorn --port 9090
 ```
 
 ### Server Comparison
@@ -141,6 +172,13 @@ python src/main.py --env production --server uvicorn --port 9090
 | **granian** (default) | Rust | Built-in | Production throughput |
 | **uvicorn** | Python | uvloop (libuv) | Ecosystem compatibility |
 
+### Framework Comparison
+
+| Framework | Description | API docs |
+|-----------|-------------|----------|
+| **FastAPI** (default) | Widely adopted, great ecosystem, auto Swagger UI | `/docs`, `/redoc` |
+| **Litestar** | High performance, batteries-included, built-in OTel | `/schema` |
+
 ## Production Mode
 
 In production, set `GENKIT_ENV` to anything other than `dev` (or leave it
@@ -148,17 +186,17 @@ unset — it defaults to production). This disables the Genkit DevUI
 reflection server entirely:
 
 ```bash
-# Production: only FastAPI runs, no DevUI on :4000
-GENKIT_ENV=prod python src/main.py
+# Production: only the ASGI app runs, no DevUI on :4000
+GENKIT_ENV=prod python -m src
 
 # In Docker/Cloud Run/etc., GENKIT_ENV is not set → production by default
-python src/main.py
+python -m src
 ```
 
 | Mode | `GENKIT_ENV` | Servers |
 |------|-------------|----------|
-| Development | `dev` | FastAPI `:8080` + DevUI `:4000` |
-| Production | unset / any other value | FastAPI `:8080` only |
+| Development | `dev` | ASGI app `:8080` + DevUI `:4000` |
+| Production | unset / any other value | ASGI app `:8080` only |
 
 ## Test the API
 
@@ -283,16 +321,6 @@ curl -X POST http://localhost:8080/review-code \
 curl http://localhost:8080/health
 ```
 
-### Swagger UI
-
-Open [http://localhost:8080/docs](http://localhost:8080/docs) in your browser
-to explore the API interactively. The `run.sh` script auto-opens this for you.
-
-### Via DevUI
-
-Open [http://localhost:4000](http://localhost:4000) and run any of the flows
-directly.
-
 ### Run all tests
 
 With the server running, exercise all endpoints at once:
@@ -317,10 +345,9 @@ Run `just` to see all available commands:
 
 ```
 just                    # Show all commands
-just dev                # Start dev server with hot reload
-just test               # Run integration tests
-just build              # Build container image
-just run-container      # Run container locally
+just dev                # FastAPI + granian with hot reload
+just dev-litestar       # Litestar + granian with hot reload
+just test               # Run pytest (unit + telemetry)
 just deploy-cloudrun    # Deploy to Cloud Run
 just deploy-appengine   # Deploy to App Engine
 just deploy-firebase    # Deploy via Firebase Hosting + Cloud Run
@@ -336,14 +363,14 @@ just clean              # Remove build artifacts
 
 ```bash
 # Build the image (podman preferred; replace with `docker` if needed)
-podman build -t genkit-fastapi .
+podman build -t genkit-asgi .
 
 # Run locally
-podman run -p 8080:8080 -e GEMINI_API_KEY=$GEMINI_API_KEY genkit-fastapi
+podman run -p 8080:8080 -e GEMINI_API_KEY=$GEMINI_API_KEY genkit-asgi
 
 # Push to a registry (e.g. Google Artifact Registry)
-podman tag genkit-fastapi us-docker.pkg.dev/PROJECT/REPO/genkit-fastapi
-podman push us-docker.pkg.dev/PROJECT/REPO/genkit-fastapi
+podman tag genkit-asgi us-docker.pkg.dev/PROJECT/REPO/genkit-asgi
+podman push us-docker.pkg.dev/PROJECT/REPO/genkit-asgi
 ```
 
 ### Google Cloud Run
@@ -360,7 +387,7 @@ auto-scales to zero, and sets `PORT` automatically.
 Or manually:
 
 ```bash
-gcloud run deploy genkit-fastapi \
+gcloud run deploy genkit-asgi \
   --source . \
   --region us-central1 \
   --set-env-vars GEMINI_API_KEY=$GEMINI_API_KEY \
@@ -438,8 +465,8 @@ Container App.
 Each platform has its own way to provide `GEMINI_API_KEY` securely:
 
 | Platform | Quick start | Production recommendation |
-|----------|------------|--------------------------|
-| **Local dev** | `export GEMINI_API_KEY=...` | Use [dotenvx](https://dotenvx.com/) with `.env.local` |
+|----------|------------|-----------------------------|
+| **Local dev** | `export GEMINI_API_KEY=...` | Use [dotenvx](https://dotenvx.com/) with `.local.env` |
 | **Docker** | `docker run -e GEMINI_API_KEY=... ` | Mount from vault / CI secret |
 | **Cloud Run** | `--set-env-vars GEMINI_API_KEY=...` | [Secret Manager](https://cloud.google.com/run/docs/configuring/services/secrets) |
 | **App Engine Flex** | `env_variables` in `app.yaml` | [Secret Manager](https://cloud.google.com/appengine/docs/flexible/reference/app-yaml#secrets) |
@@ -455,18 +482,10 @@ Each platform has its own way to provide `GEMINI_API_KEY` securely:
 echo -n "$GEMINI_API_KEY" | gcloud secrets create gemini-api-key --data-file=-
 
 # 2. Deploy with the secret mounted as an env var
-gcloud run deploy genkit-fastapi \
+gcloud run deploy genkit-asgi \
   --source . \
   --set-secrets GEMINI_API_KEY=gemini-api-key:latest \
   --allow-unauthenticated
-```
-
-**App Engine Flex with Secret Manager**:
-
-```yaml
-# app.yaml — reference a Secret Manager secret
-env_variables:
-  GEMINI_API_KEY: sm://gemini-api-key/versions/latest
 ```
 
 > **Tip:** The deploy scripts use plaintext env vars for quick demos.
@@ -475,10 +494,10 @@ env_variables:
 ## Telemetry
 
 The app auto-detects the cloud platform at startup and enables the
-appropriate telemetry plugin:
+appropriate telemetry plugin. Both FastAPI and Litestar are instrumented:
 
 | Cloud | Detection env var | Plugin | Data sent to |
-|-------|------------------|--------|--------------|
+|-------|------------------|--------|--------------||
 | **GCP** (Cloud Run, GCE, GKE) | `K_SERVICE`, `GOOGLE_CLOUD_PROJECT` | `genkit-plugin-google-cloud` | Cloud Trace + Monitoring |
 | **AWS** (App Runner, ECS) | `AWS_EXECUTION_ENV`, `ECS_CONTAINER_METADATA_URI` | `genkit-plugin-amazon-bedrock` | AWS X-Ray |
 | **Azure** (Container Apps, App Service) | `CONTAINER_APP_NAME`, `WEBSITE_SITE_NAME` | `genkit-plugin-microsoft-foundry` | Application Insights |
@@ -489,16 +508,27 @@ appropriate telemetry plugin:
 
 ```bash
 # GCP telemetry
-pip install "web-fastapi-hello[gcp]"
+pip install "web-asgi-hello[gcp]"
 
 # AWS telemetry
-pip install "web-fastapi-hello[aws]"
+pip install "web-asgi-hello[aws]"
 
 # Azure telemetry
-pip install "web-fastapi-hello[azure]"
+pip install "web-asgi-hello[azure]"
 
 # Generic OTLP (Honeycomb, Datadog, Jaeger, etc.)
-pip install "web-fastapi-hello[observability]"
+pip install "web-asgi-hello[observability]"
+```
+
+### Local Tracing with Jaeger
+
+```bash
+# Start Jaeger and the dev server with tracing
+just dev-traced
+
+# Or manually:
+./scripts/jaeger.sh start
+./run.sh --otel-endpoint http://localhost:4318
 ```
 
 ### Disabling Telemetry
@@ -508,38 +538,36 @@ Telemetry can be disabled entirely via either:
 ```bash
 # Environment variable
 export GENKIT_TELEMETRY_DISABLED=1
-python src/main.py
+python -m src
 
 # CLI flag
-python src/main.py --no-telemetry
+python -m src --no-telemetry
+
+# Via run.sh
+./run.sh --no-telemetry
 ```
 
-### Deployment Feasibility
+## Using as a Template
 
-| Platform | Fit | Notes |
-|----------|-----|-------|
-| **Google Cloud Run** | ⭐⭐⭐⭐⭐ | Native Docker, async, auto-scales to zero, sets `PORT` automatically |
-| **App Engine Flex** | ⭐⭐⭐⭐ | `app.yaml` included, health checks, managed TLS |
-| **Firebase Hosting + Cloud Run** | ⭐⭐⭐⭐ | Proxy via `rewrites` in `firebase.json`, best of both worlds |
-| **AWS App Runner** | ⭐⭐⭐⭐ | Docker-based, auto-scales, simple CLI deploy |
-| **Azure Container Apps** | ⭐⭐⭐⭐ | Docker-based, scale-to-zero, managed TLS |
-| **Fly.io / Railway** | ⭐⭐⭐⭐ | Docker-based, simple CLI deploy, global edge |
-| **Firebase Cloud Functions** | ⭐⭐ | Sync Flask-based, needs adapter, no `onCallGenkit` for Python |
-| **Cloudflare Workers** | ⭐ | Runs Python via Pyodide/WASM (beta), no `uvloop`, C-extension limits |
+This sample is designed to be self-contained. To use it as a starting point:
 
-#### Why not Cloudflare Workers?
+```bash
+# Copy the sample
+cp -r web-asgi-hello my-project
+cd my-project
 
-Cloudflare Workers supports Python via [Pyodide](https://pyodide.org/)
-(compiled to WebAssembly) with built-in ASGI support for FastAPI. However,
-several constraints make it impractical for Genkit apps today:
+# Update pyproject.toml with your project name
+# Update the Genkit flows in src/flows.py
+# Update schemas in src/schemas.py
+# Update routes in src/frameworks/fastapi_app.py or litestar_app.py
 
-- **No C extensions** — `uvloop`, `orjson`, and other optimized packages
-  won't work in the WASM sandbox.
-- **Limited networking** — Genkit's `httpx.AsyncClient` calls to the Gemini
-  API may not work reliably in Pyodide's networking layer.
-- **Still in beta** — No subprocess, multithreading, or WebSocket support.
-- **Package compatibility** — `genkit` and its plugins haven't been tested
-  or validated for Pyodide/WASM.
+# Install dependencies and run
+uv sync
+./run.sh
+```
+
+All dependencies are declared in `pyproject.toml` — no external imports
+from the genkit repo are required.
 
 ## How It Works
 
@@ -563,8 +591,8 @@ several constraints make it impractical for Genkit apps today:
    (see `/chat` with the pirate captain).
 
 7. **Streaming with anti-buffering** — `ai.generate_stream()` returns an
-   async iterator + future. Each chunk is forwarded as an SSE event via
-   `StreamingResponse`. Three response headers prevent buffering:
+   async iterator + future. Each chunk is forwarded as an SSE event.
+   Three response headers prevent buffering:
 
    | Header | Why |
    |--------|-----|
@@ -572,21 +600,19 @@ several constraints make it impractical for Genkit apps today:
    | `Connection: keep-alive` | Keeps the HTTP connection open for SSE |
    | `X-Accel-Buffering: no` | Disables nginx proxy buffering |
 
-   Without these, intermediaries may buffer the entire stream and deliver
-   it as a single payload. On the client side, `curl -N` is also needed
-   to disable curl's own output buffering.
+8. **Framework selection** — `--framework` selects FastAPI or Litestar.
+   Both frameworks use the same Genkit flows and schemas — only the HTTP
+   adapter layer differs. This is done via a `create_app(ai)` factory
+   pattern in `src/frameworks/`.
 
-8. **ASGI server selection** — The `--server` CLI flag lets you choose
-   between granian (default, Rust-powered) and uvicorn + uvloop. Granian
-   has its own optimized event loop; uvloop is only installed for uvicorn.
-
-9. **Start both servers** — The ASGI server starts FastAPI on :8080, while
-   `ai.run_main()` starts the Genkit reflection server alongside it.
+9. **ASGI server selection** — `--server` selects granian (default, Rust)
+   or uvicorn + uvloop. Both serve any ASGI application.
 
 10. **Cloud-ready** — The app reads `PORT` from the environment (default
     8080), making it compatible with Cloud Run, App Engine, and any
     Docker-based platform.
 
 The key insight is that Genkit flows are just async functions — you can
-`await` them from any ASGI framework. FastAPI's native async support makes
-the integration seamless, with no adapter layer needed.
+`await` them from any ASGI framework. The framework adapter pattern
+(`src/frameworks/`) makes it trivial to support multiple frameworks with
+shared flow logic.

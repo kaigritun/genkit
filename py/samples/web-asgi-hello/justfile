@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# FastAPI + Genkit sample — run `just` to see all available commands.
+# ASGI + Genkit sample — run `just` to see all available commands.
 #
 # Install just: https://github.com/casey/just#installation
 #   brew install just        # macOS
@@ -28,20 +28,28 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Start the dev server with hot reload and Genkit DevUI.
+# Start with FastAPI (default) and hot reload.
 dev *ARGS:
     ./run.sh {{ARGS}}
 
+# Start with Litestar and hot reload.
+dev-litestar *ARGS:
+    ./run.sh --framework litestar {{ARGS}}
+
+# Run pytest (unit + telemetry tests).
+test *ARGS:
+    uv run pytest tests/ -xvs {{ARGS}}
+
 # Run integration tests against a local or remote server.
-test BASE_URL="http://localhost:8080":
+test-endpoints BASE_URL="http://localhost:8080":
     BASE_URL={{BASE_URL}} ./test_endpoints.sh
 
 # Build the container image (podman preferred).
-build TAG="genkit-fastapi":
+build TAG="genkit-asgi":
     podman build -t {{TAG}} .
 
 # Run the container locally.
-run-container TAG="genkit-fastapi":
+run-container TAG="genkit-asgi":
     podman run -p 8080:8080 -e GEMINI_API_KEY="${GEMINI_API_KEY}" {{TAG}}
 
 # Deploy to Google Cloud Run.
@@ -70,7 +78,7 @@ deploy-azure *ARGS:
 
 # Lint shell scripts with shellcheck.
 lint:
-    shellcheck *.sh deploy_*.sh
+    shellcheck -x *.sh deploy_*.sh scripts/*.sh
 
 # Format Python code with ruff.
 fmt:
@@ -80,3 +88,30 @@ fmt:
 # Clean build artifacts and caches.
 clean:
     rm -rf __pycache__ .ruff_cache .mypy_cache .pytest_cache dist build *.egg-info .venv
+
+# ── Observability (Jaeger v2 via Podman) ──────────────────────────────
+
+# Start Jaeger v2 container (auto-starts podman machine).
+jaeger-start:
+    ./scripts/jaeger.sh start
+
+# Stop Jaeger container.
+jaeger-stop:
+    ./scripts/jaeger.sh stop
+
+# Show Jaeger status and ports.
+jaeger-status:
+    ./scripts/jaeger.sh status
+
+# Open Jaeger UI in browser.
+jaeger-open:
+    ./scripts/jaeger.sh open
+
+# Tail Jaeger container logs.
+jaeger-logs:
+    ./scripts/jaeger.sh logs
+
+# Start dev server with tracing to local Jaeger.
+dev-traced *ARGS:
+    ./scripts/jaeger.sh start
+    ./run.sh --otel-endpoint http://localhost:4318 {{ARGS}}

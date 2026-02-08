@@ -32,7 +32,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source "../_common.sh"
 
-SERVICE_NAME="genkit-fastapi"
+SERVICE_NAME="genkit-asgi"
 REGION="${REGION:-us-central1}"
 PROJECT=""
 

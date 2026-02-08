@@ -38,7 +38,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source "../_common.sh"
 
-APP_NAME="${APP_NAME:-genkit-fastapi}"
+APP_NAME="${APP_NAME:-genkit-asgi}"
 RESOURCE_GROUP="${RESOURCE_GROUP:-genkit-rg}"
 LOCATION="${LOCATION:-eastus}"
 ACR_NAME="${ACR_NAME:-genkitacr}"
@@ -59,7 +59,7 @@ for arg in "$@"; do
       echo "  LOCATION          Azure location (default: eastus)."
       echo ""
       echo "Options:"
-      echo "  --app=NAME              Container App name (default: genkit-fastapi)."
+      echo "  --app=NAME              Container App name (default: genkit-asgi)."
       echo "  --resource-group=RG     Resource group name."
       echo "  --location=LOC          Azure location (e.g. eastus, westeurope)."
       echo "  --acr=ACR               ACR name (default: genkitacr)."

@@ -36,7 +36,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source "../_common.sh"
 
-APP_NAME="${APP_NAME:-genkit-fastapi}"
+APP_NAME="${APP_NAME:-genkit-asgi}"
 REGION="${REGION:-iad}"
 
 # Parse arguments.
@@ -49,7 +49,7 @@ for arg in "$@"; do
       echo ""
       echo "Environment variables:"
       echo "  GEMINI_API_KEY    Required. Your Gemini API key."
-      echo "  APP_NAME          Fly.io app name (default: genkit-fastapi)."
+      echo "  APP_NAME          Fly.io app name (default: genkit-asgi)."
       echo "  REGION            Fly.io region code (default: iad)."
       echo ""
       echo "Options:"

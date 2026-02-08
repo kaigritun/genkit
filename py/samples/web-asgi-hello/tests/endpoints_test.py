@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Unit tests for the FastAPI + Genkit sample endpoints.
+"""Unit tests for the Genkit + ASGI sample endpoints (FastAPI).
 
 Uses httpx.AsyncClient with FastAPI's TestClient pattern to test all
 endpoints without needing a running server or real Gemini API calls.
@@ -22,7 +22,7 @@ All Genkit AI calls are mocked to return deterministic responses.
 
 Run with::
 
-    cd py/samples/web-fastapi-hello
+    cd py/samples/web-asgi-hello
     uv run pytest tests/ -v
 """
 
@@ -30,16 +30,15 @@ from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-# The app import triggers module-level code in main.py (Genkit init, etc.),
+# The app import triggers module-level code in app_init.py (Genkit init, etc.),
 # so we must mock the Google AI plugin and GEMINI_API_KEY before importing.
 with patch.dict('os.environ', {'GEMINI_API_KEY': 'test-key', 'GENKIT_ENV': 'test'}):
     with patch('genkit.plugins.google_genai.GoogleAI', return_value=MagicMock()):
         with patch('genkit.ai.Genkit') as MockGenkit:
-            # Create a mock Genkit instance that supports @ai.flow(), @ai.tool(), etc.
             mock_ai = MagicMock()
-            # Make decorators pass through the original functions.
             mock_ai.flow.return_value = lambda fn: fn
             mock_ai.tool.return_value = lambda fn: fn
             mock_ai.prompt.return_value = AsyncMock(
@@ -47,7 +46,9 @@ with patch.dict('os.environ', {'GEMINI_API_KEY': 'test-key', 'GENKIT_ENV': 'test
             )
             MockGenkit.return_value = mock_ai
 
-            from src.main import (
+            from src.app_init import ai
+            from src.frameworks.fastapi_app import create_app
+            from src.schemas import (
                 CharacterInput,
                 ChatInput,
                 CodeInput,
@@ -59,11 +60,12 @@ with patch.dict('os.environ', {'GEMINI_API_KEY': 'test-key', 'GENKIT_ENV': 'test
                 StoryInput,
                 TranslateInput,
                 TranslationResult,
-                app,
             )
 
+            app = create_app(ai)
 
-@pytest.fixture
+
+@pytest_asyncio.fixture
 async def client() -> AsyncGenerator[AsyncClient, None]:
     """Create an async test client for the FastAPI app."""
     transport = ASGITransport(app=app)
@@ -91,7 +93,7 @@ async def test_health(client: AsyncClient) -> None:
 @pytest.mark.asyncio
 async def test_tell_joke_default(client: AsyncClient) -> None:
     """POST /tell-joke with empty body uses defaults."""
-    with patch('src.main.tell_joke', new_callable=AsyncMock) as mock_flow:
+    with patch('src.frameworks.fastapi_app.tell_joke', new_callable=AsyncMock) as mock_flow:
         mock_flow.return_value = 'Why did Mittens cross the road?'
         response = await client.post('/tell-joke', json={})
 
@@ -107,7 +109,7 @@ async def test_tell_joke_default(client: AsyncClient) -> None:
 @pytest.mark.asyncio
 async def test_tell_joke_custom_name(client: AsyncClient) -> None:
     """POST /tell-joke with a custom name."""
-    with patch('src.main.tell_joke', new_callable=AsyncMock) as mock_flow:
+    with patch('src.frameworks.fastapi_app.tell_joke', new_callable=AsyncMock) as mock_flow:
         mock_flow.return_value = 'Waffles walked into a bar...'
         response = await client.post('/tell-joke', json={'name': 'Waffles'})
 
@@ -121,7 +123,7 @@ async def test_tell_joke_custom_name(client: AsyncClient) -> None:
 @pytest.mark.asyncio
 async def test_tell_joke_with_auth(client: AsyncClient) -> None:
     """POST /tell-joke with Authorization header passes username through."""
-    with patch('src.main.tell_joke', new_callable=AsyncMock) as mock_flow:
+    with patch('src.frameworks.fastapi_app.tell_joke', new_callable=AsyncMock) as mock_flow:
         mock_flow.return_value = 'A joke for Alice'
         response = await client.post(
             '/tell-joke',
@@ -148,7 +150,7 @@ async def test_translate(client: AsyncClient) -> None:
         target_language='French',
         confidence='high',
     )
-    with patch('src.main.translate_text', new_callable=AsyncMock) as mock_flow:
+    with patch('src.frameworks.fastapi_app.translate_text', new_callable=AsyncMock) as mock_flow:
         mock_flow.return_value = mock_result
         response = await client.post('/translate', json={'text': 'Hello!', 'target_language': 'French'})
 
@@ -167,7 +169,7 @@ async def test_translate(client: AsyncClient) -> None:
 @pytest.mark.asyncio
 async def test_describe_image(client: AsyncClient) -> None:
     """POST /describe-image returns image description."""
-    with patch('src.main.describe_image', new_callable=AsyncMock) as mock_flow:
+    with patch('src.frameworks.fastapi_app.describe_image', new_callable=AsyncMock) as mock_flow:
         mock_flow.return_value = 'A colorful dice on a checkered background'
         response = await client.post('/describe-image', json={})
 
@@ -192,7 +194,7 @@ async def test_generate_character(client: AsyncClient) -> None:
         abilities=['Frost Bolt', 'Teleport', 'Shield'],
         skills=Skills(strength=45, charisma=80, endurance=60),
     )
-    with patch('src.main.generate_character', new_callable=AsyncMock) as mock_flow:
+    with patch('src.frameworks.fastapi_app.generate_character', new_callable=AsyncMock) as mock_flow:
         mock_flow.return_value = mock_char
         response = await client.post('/generate-character', json={'name': 'Luna'})
 
@@ -211,7 +213,7 @@ async def test_generate_character(client: AsyncClient) -> None:
 @pytest.mark.asyncio
 async def test_chat(client: AsyncClient) -> None:
     """POST /chat returns pirate-themed response."""
-    with patch('src.main.pirate_chat', new_callable=AsyncMock) as mock_flow:
+    with patch('src.frameworks.fastapi_app.pirate_chat', new_callable=AsyncMock) as mock_flow:
         mock_flow.return_value = 'Arrr, Python be the finest language on the seven seas!'
         response = await client.post('/chat', json={'question': 'What is the best programming language?'})
 
@@ -245,7 +247,7 @@ async def test_generate_code(client: AsyncClient) -> None:
         explanation='Checks divisibility up to sqrt(n).',
         filename='prime.py',
     )
-    with patch('src.main.generate_code', new_callable=AsyncMock) as mock_flow:
+    with patch('src.frameworks.fastapi_app.generate_code', new_callable=AsyncMock) as mock_flow:
         mock_flow.return_value = mock_output
         response = await client.post(
             '/generate-code',
@@ -270,7 +272,7 @@ async def test_generate_code(client: AsyncClient) -> None:
 async def test_review_code(client: AsyncClient) -> None:
     """POST /review-code returns structured review output."""
     mock_output = {'summary': 'Simple addition function.', 'issues': [], 'rating': 'A'}
-    with patch('src.main.review_code', new_callable=AsyncMock) as mock_flow:
+    with patch('src.frameworks.fastapi_app.review_code', new_callable=AsyncMock) as mock_flow:
         mock_flow.return_value = mock_output
         response = await client.post(
             '/review-code',
@@ -290,7 +292,6 @@ async def test_review_code(client: AsyncClient) -> None:
 @pytest.mark.asyncio
 async def test_tell_joke_stream(client: AsyncClient) -> None:
     """POST /tell-joke/stream returns SSE events."""
-    # Mock ai.generate_stream to return an async iterator + future.
     mock_chunk = MagicMock()
     mock_chunk.text = 'Why'
 
@@ -300,14 +301,14 @@ async def test_tell_joke_stream(client: AsyncClient) -> None:
     async def mock_stream() -> AsyncGenerator[MagicMock, None]:
         yield mock_chunk
 
-    mock_future: AsyncMock = AsyncMock(return_value=mock_final)
+    async def mock_response_future() -> MagicMock:
+        return mock_final
 
-    with patch.object(mock_ai, 'generate_stream', return_value=(mock_stream(), mock_future)):
+    with patch.object(mock_ai, 'generate_stream', return_value=(mock_stream(), mock_response_future())):
         response = await client.post('/tell-joke/stream', json={'name': 'Chicken'})
 
     if response.status_code != 200:
         pytest.fail(f'Expected 200, got {response.status_code}')
-    # SSE responses have text/event-stream content type.
     content_type = response.headers.get('content-type', '')
     if 'text/event-stream' not in content_type:
         pytest.fail(f'Expected text/event-stream, got {content_type}')

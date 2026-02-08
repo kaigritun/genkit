@@ -44,7 +44,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-SERVICE_NAME="genkit-fastapi"
+SERVICE_NAME="genkit-asgi"
 REGION="${REGION:-us-central1}"
 PROJECT=""
 

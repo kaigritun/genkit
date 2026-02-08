@@ -36,7 +36,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source "../_common.sh"
 
-SERVICE_NAME="${SERVICE_NAME:-genkit-fastapi}"
+SERVICE_NAME="${SERVICE_NAME:-genkit-asgi}"
 REGION="${REGION:-us-east-1}"
 
 # Parse arguments.
@@ -52,7 +52,7 @@ for arg in "$@"; do
       echo "  REGION            AWS region (default: us-east-1)."
       echo ""
       echo "Options:"
-      echo "  --service=NAME    App Runner service name (default: genkit-fastapi)."
+      echo "  --service=NAME    App Runner service name (default: genkit-asgi)."
       echo "  --region=REGION   AWS region (e.g. us-east-1, eu-west-1)."
       exit 0
       ;;

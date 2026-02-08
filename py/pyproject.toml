@@ -75,9 +75,11 @@ dev = [
 lint = [
   "bandit>=1.7.0",
   "deptry>=0.22.0",
-  "litestar>=2.0.0",     # For web/typing.py type resolution
+  "granian>=1.0.0",           # For web-asgi-hello type resolution
+  "litestar>=2.0.0",          # For web/typing.py type resolution
   "mypy>=1.14.0",
   "pip-audit>=2.7.0",
+  "pydantic-settings>=2.0.0", # For web-asgi-hello type resolution
   "pypdf>=6.6.2",
   "pyrefly>=0.15.0",
   "pyright>=1.1.392",
@@ -105,6 +107,9 @@ addopts = [
   "-ra",
   "-vv",
   "--ignore=testapps",
+  # web-asgi-hello has its own deps (fastapi, litestar, httpx) not installed
+  # by workspace 'uv sync'. Run its tests locally from the sample dir.
+  "--ignore=samples/web-asgi-hello/tests",
 ]
 asyncio_default_fixture_loop_scope = "session"
 norecursedirs = ["testapps", ".git", ".tox", ".nox", ".venv", "build", "dist"]
@@ -164,7 +169,7 @@ provider-vertex-ai-rerank-eval             = { workspace = true }
 provider-vertex-ai-vector-search-bigquery  = { workspace = true }
 provider-vertex-ai-vector-search-firestore = { workspace = true }
 provider-xai-hello                         = { workspace = true }
-web-fastapi-hello                          = { workspace = true }
+web-asgi-hello                             = { workspace = true }
 web-flask-hello                            = { workspace = true }
 web-multi-server                           = { workspace = true }
 web-short-n-long                           = { workspace = true }
@@ -398,6 +403,7 @@ root = [
   ".",                                     # For samples.shared imports
   "samples/framework-evaluator-demo",      # For evaluator_demo package imports
   "samples/framework-restaurant-demo/src", # For restaurant demo sample imports
+  "samples/web-asgi-hello",               # For src imports in tests
   "plugins/mcp/tests",                     # For fakes module imports in tests
 ]
 
@@ -457,6 +463,7 @@ project_includes = [
   "plugins/*/tests/**/*.py",
   # Samples
   "samples/*/src/**/*.py",
+  "samples/*/tests/**/*.py",
   "samples/framework-evaluator-demo/evaluator_demo/**/*.py",
 ]
 
@@ -470,6 +477,7 @@ search-path = [
   "plugins/mcp/tests",
   "samples/framework-evaluator-demo",
   "samples/framework-restaurant-demo/src",
+  "samples/web-asgi-hello",
 ]
 # Ignore missing imports for namespace packages - pyrefly can't resolve PEP 420
 # namespace packages but these imports work at runtime
