@@ -82,3 +82,24 @@ Tests live in `tests/` and require `pythonpath = ["."]` in `pyproject.toml`
 just test               # Run all tests
 uv run pytest tests/    # Same, without just
 ```
+
+## Code Quality
+
+`pyproject.toml` includes full linter and type checker configs — they work
+both inside the monorepo and when the sample is copied out as a standalone
+project:
+
+| Tool | Purpose |
+|------|---------|
+| **Ruff** | Linting + formatting (isort, security, async, type annotations) |
+| **ty** | Astral's type checker (strict, blocks on errors) |
+| **Pyright** | Microsoft's type checker (basic mode) |
+| **Pyrefly** | Meta's type checker (strict, warnings-as-errors) |
+
+```bash
+ruff check src/ tests/   # Lint
+ruff format src/ tests/  # Format
+ty check                 # Type check (ty)
+pyright                  # Type check (pyright)
+pyrefly check            # Type check (pyrefly)
+```

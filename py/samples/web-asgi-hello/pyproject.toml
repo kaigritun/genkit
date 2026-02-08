@@ -85,3 +85,108 @@ packages = ["src"]
 asyncio_mode = "strict"
 python_files = ["*_test.py"]
 pythonpath   = ["."]
+
+# ── Ruff (linting + formatting) ──────────────────────────────────────
+
+[tool.ruff]
+indent-width   = 4
+line-length    = 120
+preview        = true
+target-version = "py310"
+unsafe-fixes   = true
+
+[tool.ruff.lint]
+fixable = ["ALL"]
+ignore = [
+  "S101", # assert used - we use assert for type narrowing and tests
+  "S105", # hardcoded password string - false positives in tests
+  "S106", # hardcoded password func arg - false positives in tests
+  "S311", # random not for security - we don't use random for crypto
+]
+select = [
+  "E",     # pycodestyle (errors)
+  "W",     # pycodestyle (warnings)
+  "F",     # pyflakes
+  "I",     # isort (import sorting)
+  "UP",    # pyupgrade (Python version upgrades)
+  "B",     # flake8-bugbear (common bugs)
+  "N",     # pep8-naming (naming conventions)
+  "D",     # pydocstyle
+  "ANN",   # flake8-annotations (type hints)
+  "F401",  # unused imports
+  "F403",  # wildcard imports
+  "F841",  # unused variables
+  "S",     # flake8-bandit (security)
+  "ASYNC", # flake8-async (async best practices)
+  "T20",   # flake8-print (no print statements)
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Sample code uses blocking I/O for simplicity and print for output
+"src/**/*.py"   = ["ASYNC"]
+"tests/**/*.py" = ["D", "ANN"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+force-single-line  = false
+known-first-party  = ["genkit"]
+section-order = [
+  "future",
+  "standard-library",
+  "third-party",
+  "first-party",
+  "local-folder",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+docstring-code-format      = true
+docstring-code-line-length = 120
+indent-style               = "space"
+line-ending                = "lf"
+
+# ── ty (Astral's type checker) ────────────────────────────────────────
+
+[tool.ty.environment]
+root = ["."]
+
+# ── Pyright (Microsoft's type checker) ────────────────────────────────
+
+[tool.pyright]
+exclude = [
+  "**/__pycache__",
+  ".git",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  "build",
+  "dist",
+]
+pythonVersion          = "3.10"
+reportMissingImports   = true
+reportMissingTypeStubs = false
+typeCheckingMode       = "basic"
+venv                   = ".venv"
+venvPath               = "."
+
+# ── Pyrefly (Meta's type checker) ─────────────────────────────────────
+
+[tool.pyrefly]
+project_includes = [
+  "src/**/*.py",
+  "tests/**/*.py",
+]
+project_excludes = [
+  "**/__pycache__",
+  ".venv",
+  "build",
+  "dist",
+]
+search-path    = ["."]
+python_version = "3.10"
+
+[tool.pyrefly.errors]
+deprecated     = "error"
+redundant-cast = "error"
