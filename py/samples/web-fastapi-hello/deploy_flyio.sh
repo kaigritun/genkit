@@ -34,6 +34,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+source "../_common.sh"
 
 APP_NAME="${APP_NAME:-genkit-fastapi}"
 REGION="${REGION:-iad}"
@@ -61,19 +62,13 @@ for arg in "$@"; do
   esac
 done
 
-# Validate GEMINI_API_KEY.
-if [[ -z "${GEMINI_API_KEY:-}" ]]; then
-  echo "ERROR: GEMINI_API_KEY is not set."
-  echo "Get one from https://aistudio.google.com/apikey"
-  exit 1
-fi
+# ── Prerequisites ──────────────────────────────────────────────────────
 
-# Check for flyctl.
-if ! command -v flyctl &> /dev/null; then
-  echo "ERROR: flyctl CLI not found."
-  echo "Install it: https://fly.io/docs/flyctl/install/"
-  exit 1
-fi
+# 1. Check flyctl CLI is installed.
+check_flyctl_installed || exit 1
+
+# 2. Check GEMINI_API_KEY (interactive prompt if missing).
+check_env_var "GEMINI_API_KEY" "https://aistudio.google.com/apikey" || exit 1
 
 # Generate fly.toml if it doesn't exist.
 FLY_TOML="fly.toml"

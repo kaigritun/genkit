@@ -22,19 +22,15 @@
 # Cloud Run. Cloud Run sets the PORT env var automatically and auto-scales
 # to zero when idle.
 #
-# Prerequisites:
-#   - gcloud CLI installed and authenticated
-#   - GEMINI_API_KEY set in your environment
-#   - A GCP project with Cloud Run and Cloud Build APIs enabled
-#
 # Usage:
-#   ./deploy_cloudrun.sh                          # Interactive project selection
+#   ./deploy_cloudrun.sh                          # Interactive setup
 #   ./deploy_cloudrun.sh --project=my-project     # Explicit project
 #   ./deploy_cloudrun.sh --region=europe-west1    # Non-default region
 
 set -euo pipefail
 
 cd "$(dirname "$0")"
+source "../_common.sh"
 
 SERVICE_NAME="genkit-fastapi"
 REGION="${REGION:-us-central1}"
@@ -60,14 +56,26 @@ for arg in "$@"; do
   esac
 done
 
-# Validate GEMINI_API_KEY.
-if [[ -z "${GEMINI_API_KEY:-}" ]]; then
-  echo "ERROR: GEMINI_API_KEY is not set."
-  echo "Get one from https://aistudio.google.com/apikey"
-  exit 1
-fi
+# ── Prerequisites ──────────────────────────────────────────────────────
 
-# Build project flag.
+# 1. Check gcloud CLI is installed.
+check_gcloud_installed || exit 1
+
+# 2. Check authentication.
+check_gcloud_auth || exit 1
+
+# 3. Check GEMINI_API_KEY (interactive prompt if missing).
+check_env_var "GEMINI_API_KEY" "https://aistudio.google.com/apikey" || exit 1
+
+# 4. Enable required APIs.
+if [[ -n "$PROJECT" ]]; then
+  export GOOGLE_CLOUD_PROJECT="$PROJECT"
+fi
+REQUIRED_APIS=("run.googleapis.com" "cloudbuild.googleapis.com")
+enable_required_apis "${REQUIRED_APIS[@]}" || true
+
+# ── Deploy ─────────────────────────────────────────────────────────────
+
 PROJECT_FLAG=""
 if [[ -n "$PROJECT" ]]; then
   PROJECT_FLAG="--project=${PROJECT}"

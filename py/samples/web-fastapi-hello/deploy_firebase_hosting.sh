@@ -75,15 +75,20 @@ if [[ -z "$PROJECT" ]]; then
   exit 1
 fi
 
-if [[ -z "${GEMINI_API_KEY:-}" ]]; then
-  echo "ERROR: GEMINI_API_KEY is not set."
-  echo "Get one from https://aistudio.google.com/apikey"
-  exit 1
-fi
+# ── Prerequisites ──────────────────────────────────────────────────────
 
-# Check for firebase CLI.
+# 1. Check gcloud CLI is installed.
+check_gcloud_installed || exit 1
+
+# 2. Check authentication.
+check_gcloud_auth || exit 1
+
+# 3. Check GEMINI_API_KEY (interactive prompt if missing).
+check_env_var "GEMINI_API_KEY" "https://aistudio.google.com/apikey" || exit 1
+
+# 4. Check for firebase CLI.
 if ! command -v firebase &> /dev/null; then
-  echo "ERROR: firebase CLI not found."
+  echo -e "${YELLOW}firebase CLI not found.${NC}"
   echo "Install it: npm install -g firebase-tools"
   exit 1
 fi

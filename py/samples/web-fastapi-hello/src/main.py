@@ -160,8 +160,11 @@ See Also:
 
 CLI Usage::
 
-    python src/main.py                  # granian (default)
-    python src/main.py --server uvicorn  # uvicorn + uvloop
+    python src/main.py                         # granian, .env defaults
+    python src/main.py --env staging            # load .env.staging
+    python src/main.py --server uvicorn         # uvicorn + uvloop
+    python src/main.py --env production --port 9090
+    python src/main.py --no-telemetry           # disable all telemetry
 """
 
 import argparse
@@ -169,12 +172,15 @@ import json
 import os
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
+from typing import Literal
 
+import structlog
 import uvicorn
 import uvloop
 from fastapi import FastAPI, Header
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from genkit.ai import Genkit
 from genkit.blocks.interfaces import Output
@@ -184,7 +190,68 @@ from genkit.plugins.google_genai.models.gemini import GoogleAIGeminiVersion
 from genkit.types import Media, MediaPart, Message, Part, Role, TextPart
 from samples.shared.logging import setup_sample
 
+logger = structlog.get_logger(__name__)
+
+
+# ── Settings ─────────────────────────────────────────────────────────────
+#
+# Configuration is loaded with the following priority (highest wins):
+#   1. CLI arguments (--port, --server)
+#   2. Environment variables (export GEMINI_API_KEY=...)
+#   3. .env.{env} file (e.g. .env.staging)
+#   4. .env file (shared defaults)
+#   5. Defaults defined below
+#
+# This means GEMINI_API_KEY can come from:
+#   - `export GEMINI_API_KEY=...`           (shell / CI)
+#   - `.env` or `.env.local`                 (local dev)
+#   - Docker `-e` / Cloud Run env vars       (deployed)
+#   - Platform secrets manager               (production)
+
+
+def _build_env_files(env: str | None) -> tuple[str, ...]:
+    """Build the list of .env files to load, most specific last.
+
+    pydantic-settings loads files left-to-right, with later files
+    overriding earlier ones. We always load `.env` as shared defaults,
+    then layer the environment-specific file on top.
+    """
+    files: list[str] = ['.env']
+    if env:
+        files.append(f'.env.{env}')
+    return tuple(files)
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from env vars and .env files.
+
+    Fields are read from environment variables and/or ``.env`` files.
+    The ``model_config`` is set dynamically by ``_make_settings()``.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file_encoding='utf-8',
+        extra='ignore',
+    )
+
+    gemini_api_key: str = ''
+    port: int = 8080
+    server: Literal['granian', 'uvicorn'] = 'granian'
+    log_level: str = 'info'
+    telemetry_disabled: bool = False
+
+
+def _make_settings(env: str | None = None) -> Settings:
+    """Create Settings with the appropriate .env files for the environment."""
+    env_files = _build_env_files(env)
+    return Settings(_env_file=env_files)  # type: ignore[call-arg]
+
+
 setup_sample()
+
+# Settings are created later in __main__ after CLI parsing. For module-
+# level initialization (Genkit, FastAPI), we use environment variables
+# directly since the Google AI plugin reads GEMINI_API_KEY from os.environ.
 
 if 'GEMINI_API_KEY' not in os.environ:
     os.environ['GEMINI_API_KEY'] = input('Please enter your GEMINI_API_KEY: ')
@@ -194,6 +261,80 @@ ai = Genkit(
     model=f'googleai/{GoogleAIGeminiVersion.GEMINI_3_FLASH_PREVIEW}',
 )
 
+# Auto-enable platform-specific telemetry unless explicitly disabled.
+# Checks GENKIT_TELEMETRY_DISABLED env var; CLI --no-telemetry is applied later.
+if os.environ.get('GENKIT_TELEMETRY_DISABLED', '').lower() not in ('1', 'true', 'yes'):
+    _telemetry_enabled = False
+
+    # GCP: Cloud Run sets K_SERVICE; GCE/GKE set GOOGLE_CLOUD_PROJECT.
+    if os.environ.get('K_SERVICE') or os.environ.get('GOOGLE_CLOUD_PROJECT'):
+        try:
+            from genkit.plugins.google_cloud import add_gcp_telemetry
+
+            add_gcp_telemetry()
+            _telemetry_enabled = True
+            logger.info(
+                'GCP telemetry enabled (Cloud Trace + Monitoring)',
+                service=os.environ.get('K_SERVICE', 'unknown'),
+            )
+        except ImportError:
+            logger.warning(
+                'genkit-plugin-google-cloud not installed, skipping GCP telemetry. '
+                'Install with: pip install genkit-plugin-google-cloud'
+            )
+
+    # AWS: ECS/App Runner set AWS_EXECUTION_ENV or ECS_CONTAINER_METADATA_URI.
+    elif os.environ.get('AWS_EXECUTION_ENV') or os.environ.get('ECS_CONTAINER_METADATA_URI'):
+        try:
+            from genkit.plugins.amazon_bedrock import add_aws_telemetry
+
+            add_aws_telemetry()
+            _telemetry_enabled = True
+            logger.info(
+                'AWS telemetry enabled (X-Ray)',
+                env=os.environ.get('AWS_EXECUTION_ENV', 'unknown'),
+            )
+        except ImportError:
+            logger.warning(
+                'genkit-plugin-amazon-bedrock not installed, skipping AWS telemetry. '
+                'Install with: pip install genkit-plugin-amazon-bedrock'
+            )
+
+    # Azure: Container Apps set CONTAINER_APP_NAME; App Service sets WEBSITE_SITE_NAME.
+    elif os.environ.get('CONTAINER_APP_NAME') or os.environ.get('WEBSITE_SITE_NAME'):
+        try:
+            from genkit.plugins.microsoft_foundry import add_azure_telemetry
+
+            add_azure_telemetry()
+            _telemetry_enabled = True
+            logger.info(
+                'Azure telemetry enabled (Application Insights)',
+                app=os.environ.get('CONTAINER_APP_NAME', os.environ.get('WEBSITE_SITE_NAME', 'unknown')),
+            )
+        except ImportError:
+            logger.warning(
+                'genkit-plugin-microsoft-foundry not installed, skipping Azure telemetry. '
+                'Install with: pip install genkit-plugin-microsoft-foundry'
+            )
+
+    # Generic OTLP: if OTEL_EXPORTER_OTLP_ENDPOINT is set, use the observability plugin.
+    if not _telemetry_enabled and os.environ.get('OTEL_EXPORTER_OTLP_ENDPOINT'):
+        try:
+            from genkit.plugins.observability import configure_telemetry
+
+            configure_telemetry(backend='otlp')
+            logger.info(
+                'Generic OTLP telemetry enabled',
+                endpoint=os.environ.get('OTEL_EXPORTER_OTLP_ENDPOINT'),
+            )
+        except ImportError:
+            logger.warning(
+                'genkit-plugin-observability not installed, skipping generic telemetry. '
+                'Install with: pip install genkit-plugin-observability'
+            )
+else:
+    logger.info('Telemetry disabled via GENKIT_TELEMETRY_DISABLED env var')
+
 app = FastAPI(
     title='Genkit + FastAPI Demo',
     description=(
@@ -202,9 +343,6 @@ app = FastAPI(
     ),
     version='0.1.0',
 )
-
-# Cloud platforms (Cloud Run, App Engine) set PORT via environment variable.
-PORT = int(os.environ.get('PORT', '8080'))
 
 
 # ── Pydantic models ──────────────────────────────────────────────────────
@@ -789,58 +927,73 @@ async def health() -> dict[str, str]:
 
 
 # Two servers run concurrently:
-#   1. An ASGI server (uvicorn or granian) serves the FastAPI app on $PORT
+#   1. An ASGI server (granian or uvicorn) serves the FastAPI app on $PORT
 #   2. ai.run_main() starts the Genkit reflection server on :4000 (dev only)
-#
-# uvloop.install() replaces the default asyncio event loop with a
-# libuv-based one *before* any event loop is created, giving 2-4×
-# faster async I/O. It is only used with uvicorn — granian has its
-# own Rust-based event loop.
 
 
 def parse_args() -> argparse.Namespace:
-    """Parse command-line arguments."""
+    """Parse command-line arguments.
+
+    Configuration priority (highest wins)::
+
+        1. CLI arguments      (--port, --server)
+        2. Environment vars    (export GEMINI_API_KEY=...)
+        3. .env.{env} file     (e.g. .env.staging via --env)
+        4. .env file           (shared defaults)
+        5. Settings defaults   (port=8080, server=granian)
+    """
     parser = argparse.ArgumentParser(
         description='FastAPI + Genkit demo server',
     )
     parser.add_argument(
+        '--env',
+        default=None,
+        metavar='ENV',
+        help=('Environment name — loads .env.ENV on top of .env (e.g. --env staging loads .env.staging)'),
+    )
+    parser.add_argument(
         '--server',
         choices=['granian', 'uvicorn'],
-        default='granian',
-        help='ASGI server to use (default: granian)',
+        default=None,
+        help='ASGI server override (default from settings: granian)',
     )
     parser.add_argument(
         '--port',
         type=int,
         default=None,
-        help='Port to listen on (default: $PORT or 8080)',
+        help='Port override (default from settings: $PORT or 8080)',
+    )
+    parser.add_argument(
+        '--no-telemetry',
+        action='store_true',
+        default=None,
+        help='Disable all telemetry export (traces, metrics)',
     )
     return parser.parse_args()
 
 
-async def _serve_uvicorn(port: int) -> None:
+async def _serve_uvicorn(port: int, log_level: str) -> None:
     """Start FastAPI via uvicorn."""
     config = uvicorn.Config(
         app,
         host='0.0.0.0',  # noqa: S104 - bind to all interfaces for container/dev use
         port=port,
-        log_level='info',
+        log_level=log_level,
     )
     server = uvicorn.Server(config)
     await server.serve()
 
 
-async def _serve_granian(port: int) -> None:
+async def _serve_granian(port: int, log_level: str) -> None:
     """Start FastAPI via granian's embedded async server.
 
     Granian is a Rust-powered ASGI server that provides high throughput
     with its own optimized event loop. The embed API runs the server
     as an asyncio task, compatible with ai.run_main().
-
-    Install: ``pip install granian`` or add ``granian`` to dependencies.
     """
     try:
-        from granian.server.embed import Server  # type: ignore[import-untyped]
+        from granian.constants import Interfaces  # noqa: PLC0415
+        from granian.server.embed import Server  # noqa: PLC0415
     except ImportError as err:
         raise SystemExit(
             'granian is not installed. Install it with:\n'
@@ -852,19 +1005,40 @@ async def _serve_granian(port: int) -> None:
         app,
         address='0.0.0.0',  # noqa: S104 - bind to all interfaces for container/dev use
         port=port,
-        interface='asgi',
+        interface=Interfaces.ASGI,
     )
     await server.serve()
 
 
 if __name__ == '__main__':
     args = parse_args()
-    port = args.port or PORT
 
-    if args.server == 'granian':
+    # Load settings: .env (shared) + .env.{env} (environment-specific).
+    # CLI args override settings values.
+    settings = _make_settings(env=args.env)
+    port = args.port or settings.port
+    server_choice = args.server or settings.server
+    log_level = settings.log_level
+
+    # Honour --no-telemetry by setting the env var so the module-level
+    # telemetry setup (already executed) is the only activation point.
+    # For a fresh restart with telemetry disabled, the env var takes effect.
+    if args.no_telemetry:
+        os.environ['GENKIT_TELEMETRY_DISABLED'] = '1'
+        logger.info('Telemetry disabled via --no-telemetry flag')
+
+    if args.env:
+        logger.info('Loaded settings for environment: %s', args.env)
+
+    # Export GEMINI_API_KEY from settings to os.environ if it came from
+    # a .env file (the Google AI plugin reads from os.environ directly).
+    if settings.gemini_api_key and 'GEMINI_API_KEY' not in os.environ:
+        os.environ['GEMINI_API_KEY'] = settings.gemini_api_key
+
+    if server_choice == 'granian':
         # Granian has its own Rust event loop — skip uvloop.
-        ai.run_main(_serve_granian(port))
+        ai.run_main(_serve_granian(port, log_level))
     else:
         # uvloop gives 2-4× faster I/O for uvicorn.
         uvloop.install()
-        ai.run_main(_serve_uvicorn(port))
+        ai.run_main(_serve_uvicorn(port, log_level))

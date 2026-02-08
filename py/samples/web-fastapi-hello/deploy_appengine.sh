@@ -33,6 +33,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+source "../_common.sh"
 
 PROJECT=""
 
@@ -53,12 +54,16 @@ for arg in "$@"; do
   esac
 done
 
-# Validate GEMINI_API_KEY.
-if [[ -z "${GEMINI_API_KEY:-}" ]]; then
-  echo "ERROR: GEMINI_API_KEY is not set."
-  echo "Get one from https://aistudio.google.com/apikey"
-  exit 1
-fi
+# ── Prerequisites ──────────────────────────────────────────────────────
+
+# 1. Check gcloud CLI is installed.
+check_gcloud_installed || exit 1
+
+# 2. Check authentication.
+check_gcloud_auth || exit 1
+
+# 3. Check GEMINI_API_KEY (interactive prompt if missing).
+check_env_var "GEMINI_API_KEY" "https://aistudio.google.com/apikey" || exit 1
 
 # Build project flag.
 PROJECT_FLAG=""

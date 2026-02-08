@@ -60,6 +60,14 @@ deploy-firebase *ARGS:
 deploy-flyio *ARGS:
     ./deploy_flyio.sh {{ARGS}}
 
+# Deploy to AWS App Runner.
+deploy-aws *ARGS:
+    ./deploy_aws.sh {{ARGS}}
+
+# Deploy to Azure Container Apps.
+deploy-azure *ARGS:
+    ./deploy_azure.sh {{ARGS}}
+
 # Lint shell scripts with shellcheck.
 lint:
     shellcheck *.sh deploy_*.sh

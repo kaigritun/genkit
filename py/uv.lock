@@ -8260,28 +8260,56 @@ dependencies = [
     { name = "genkit" },
     { name = "genkit-plugin-google-genai" },
     { name = "granian" },
+    { name = "pydantic-settings" },
     { name = "rich" },
+    { name = "structlog" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "uvloop" },
 ]
 
 [package.optional-dependencies]
+aws = [
+    { name = "genkit-plugin-amazon-bedrock" },
+]
+azure = [
+    { name = "genkit-plugin-microsoft-foundry" },
+]
 dev = [
     { name = "watchdog" },
+]
+gcp = [
+    { name = "genkit-plugin-google-cloud" },
+]
+observability = [
+    { name = "genkit-plugin-observability" },
+]
+test = [
+    { name = "httpx" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "genkit", editable = "packages/genkit" },
+    { name = "genkit-plugin-amazon-bedrock", marker = "extra == 'aws'", editable = "plugins/amazon-bedrock" },
+    { name = "genkit-plugin-google-cloud", marker = "extra == 'gcp'", editable = "plugins/google-cloud" },
     { name = "genkit-plugin-google-genai", editable = "plugins/google-genai" },
+    { name = "genkit-plugin-microsoft-foundry", marker = "extra == 'azure'", editable = "plugins/microsoft-foundry" },
+    { name = "genkit-plugin-observability", marker = "extra == 'observability'", editable = "plugins/observability" },
     { name = "granian", specifier = ">=1.0.0" },
+    { name = "httpx", marker = "extra == 'test'", specifier = ">=0.27.0" },
+    { name = "pydantic-settings", specifier = ">=2.0.0" },
+    { name = "pytest", marker = "extra == 'test'", specifier = ">=8.0.0" },
+    { name = "pytest-asyncio", marker = "extra == 'test'", specifier = ">=0.24.0" },
     { name = "rich", specifier = ">=13.0.0" },
+    { name = "structlog", specifier = ">=24.0.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34.0" },
     { name = "uvloop", specifier = ">=0.21.0" },
     { name = "watchdog", marker = "extra == 'dev'", specifier = ">=6.0.0" },
 ]
-provides-extras = ["dev"]
+provides-extras = ["dev", "gcp", "aws", "azure", "observability", "test"]
 
 [[package]]
 name = "web-flask-hello"

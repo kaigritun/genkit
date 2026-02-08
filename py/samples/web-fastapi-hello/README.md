@@ -109,23 +109,29 @@ python src/main.py [OPTIONS]
 
 | Option | Default | Description |
 |--------|---------|-------------|
+| `--env ENV` | *(none)* | Load `.env.ENV` on top of `.env` (e.g. `--env staging`) |
 | `--server {granian,uvicorn}` | `granian` | ASGI server to use |
 | `--port PORT` | `$PORT` or `8080` | Port to listen on |
+
+**Configuration priority** (highest wins):
+
+1. CLI arguments (`--port`, `--server`)
+2. Environment variables (`export GEMINI_API_KEY=...`)
+3. `.env.{env}` file (via `--env`)
+4. `.env` file (shared defaults)
+5. Settings defaults
 
 **Examples:**
 
 ```bash
-# Default: granian on port 8080
+# Default: granian on port 8080, load .env
 python src/main.py
 
-# Use uvicorn + uvloop instead
-python src/main.py --server uvicorn
+# Load staging config (.env + .env.staging)
+python src/main.py --env staging
 
-# Custom port
-python src/main.py --port 9090
-
-# Combine options
-python src/main.py --server uvicorn --port 3000
+# Production with uvicorn on custom port
+python src/main.py --env production --server uvicorn --port 9090
 ```
 
 ### Server Comparison
@@ -319,6 +325,8 @@ just deploy-cloudrun    # Deploy to Cloud Run
 just deploy-appengine   # Deploy to App Engine
 just deploy-firebase    # Deploy via Firebase Hosting + Cloud Run
 just deploy-flyio       # Deploy to Fly.io
+just deploy-aws         # Deploy to AWS App Runner
+just deploy-azure       # Deploy to Azure Container Apps
 just lint               # Shellcheck all scripts
 just fmt                # Format Python code
 just clean              # Remove build artifacts
@@ -397,6 +405,34 @@ Fly.io provides global edge deployment with auto-scaling:
 The script generates a `fly.toml` on first run and sets `GEMINI_API_KEY`
 as a Fly.io secret (not stored in config files).
 
+### AWS App Runner
+
+App Runner deploys containers directly from Amazon ECR with auto-scaling:
+
+```bash
+./deploy_aws.sh                              # Interactive setup
+./deploy_aws.sh --region=us-east-1           # Explicit region
+./deploy_aws.sh --service=my-genkit-app      # Custom service name
+```
+
+The script auto-detects and installs the AWS CLI, creates an ECR repository,
+builds and pushes the container, and creates or updates the App Runner service.
+
+### Azure Container Apps
+
+Container Apps provide serverless containers on Azure with scale-to-zero:
+
+```bash
+./deploy_azure.sh                                  # Interactive setup
+./deploy_azure.sh --resource-group=my-rg            # Explicit resource group
+./deploy_azure.sh --location=westeurope             # Non-default location
+./deploy_azure.sh --app=my-genkit-app               # Custom app name
+```
+
+The script auto-detects and installs the Azure CLI, creates a resource group
+and ACR, builds the container via ACR Build, and creates or updates the
+Container App.
+
 ### Secrets Management
 
 Each platform has its own way to provide `GEMINI_API_KEY` securely:
@@ -409,6 +445,8 @@ Each platform has its own way to provide `GEMINI_API_KEY` securely:
 | **App Engine Flex** | `env_variables` in `app.yaml` | [Secret Manager](https://cloud.google.com/appengine/docs/flexible/reference/app-yaml#secrets) |
 | **Firebase + Cloud Run** | Same as Cloud Run | Same as Cloud Run |
 | **Fly.io** | `flyctl secrets set GEMINI_API_KEY=...` | Fly.io secrets (already encrypted) |
+| **AWS App Runner** | `--set-env-vars GEMINI_API_KEY=...` | [Systems Manager Parameter Store](https://docs.aws.amazon.com/apprunner/latest/dg/manage-configure.html) |
+| **Azure Container Apps** | `--env-vars GEMINI_API_KEY=...` | [Key Vault](https://learn.microsoft.com/azure/container-apps/manage-secrets) |
 
 **Cloud Run with Secret Manager** (recommended for production):
 
@@ -434,6 +472,48 @@ env_variables:
 > **Tip:** The deploy scripts use plaintext env vars for quick demos.
 > For production, always use your platform's native secrets manager.
 
+## Telemetry
+
+The app auto-detects the cloud platform at startup and enables the
+appropriate telemetry plugin:
+
+| Cloud | Detection env var | Plugin | Data sent to |
+|-------|------------------|--------|--------------|
+| **GCP** (Cloud Run, GCE, GKE) | `K_SERVICE`, `GOOGLE_CLOUD_PROJECT` | `genkit-plugin-google-cloud` | Cloud Trace + Monitoring |
+| **AWS** (App Runner, ECS) | `AWS_EXECUTION_ENV`, `ECS_CONTAINER_METADATA_URI` | `genkit-plugin-amazon-bedrock` | AWS X-Ray |
+| **Azure** (Container Apps, App Service) | `CONTAINER_APP_NAME`, `WEBSITE_SITE_NAME` | `genkit-plugin-microsoft-foundry` | Application Insights |
+| **Generic OTLP** | `OTEL_EXPORTER_OTLP_ENDPOINT` | `genkit-plugin-observability` | Any OTLP collector |
+| **Local dev** | (none of the above) | (none) | Nothing |
+
+### Installing Telemetry Plugins
+
+```bash
+# GCP telemetry
+pip install "web-fastapi-hello[gcp]"
+
+# AWS telemetry
+pip install "web-fastapi-hello[aws]"
+
+# Azure telemetry
+pip install "web-fastapi-hello[azure]"
+
+# Generic OTLP (Honeycomb, Datadog, Jaeger, etc.)
+pip install "web-fastapi-hello[observability]"
+```
+
+### Disabling Telemetry
+
+Telemetry can be disabled entirely via either:
+
+```bash
+# Environment variable
+export GENKIT_TELEMETRY_DISABLED=1
+python src/main.py
+
+# CLI flag
+python src/main.py --no-telemetry
+```
+
 ### Deployment Feasibility
 
 | Platform | Fit | Notes |
@@ -441,6 +521,8 @@ env_variables:
 | **Google Cloud Run** | ⭐⭐⭐⭐⭐ | Native Docker, async, auto-scales to zero, sets `PORT` automatically |
 | **App Engine Flex** | ⭐⭐⭐⭐ | `app.yaml` included, health checks, managed TLS |
 | **Firebase Hosting + Cloud Run** | ⭐⭐⭐⭐ | Proxy via `rewrites` in `firebase.json`, best of both worlds |
+| **AWS App Runner** | ⭐⭐⭐⭐ | Docker-based, auto-scales, simple CLI deploy |
+| **Azure Container Apps** | ⭐⭐⭐⭐ | Docker-based, scale-to-zero, managed TLS |
 | **Fly.io / Railway** | ⭐⭐⭐⭐ | Docker-based, simple CLI deploy, global edge |
 | **Firebase Cloud Functions** | ⭐⭐ | Sync Flask-based, needs adapter, no `onCallGenkit` for Python |
 | **Cloudflare Workers** | ⭐ | Runs Python via Pyodide/WASM (beta), no `uvloop`, C-extension limits |
