@@ -76,7 +76,8 @@ async def test_health_creates_trace_span(client: AsyncClient) -> None:
     span = health_spans[0]
     if span.attributes is None:
         pytest.fail('Span has no attributes')
-    method = span.attributes.get('http.method', span.attributes.get('http.request.method'))
+    attrs = dict(span.attributes)
+    method = attrs.get('http.method', attrs.get('http.request.method'))
     if method != 'GET':
         pytest.fail(f'Expected GET method, got {method}')
 

@@ -25,6 +25,7 @@ The resulting traces flow:
   HTTP request → ASGI middleware → Genkit flow → model call.
 """
 
+import fastapi
 import structlog
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
@@ -52,6 +53,9 @@ def _create_provider(
     resource = Resource(attributes={SERVICE_NAME: service_name})
     provider = TracerProvider(resource=resource)
 
+    # Default to HTTP; gRPC is optional — only used if the package is installed.
+    exporter = HTTPSpanExporter(endpoint=f'{endpoint}/v1/traces')
+
     if protocol == 'grpc':
         try:
             from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (  # noqa: PLC0415
@@ -64,22 +68,23 @@ def _create_provider(
                 'gRPC OTLP exporter not installed, falling back to HTTP. '
                 'Install with: pip install opentelemetry-exporter-otlp-proto-grpc'
             )
-            exporter = HTTPSpanExporter(endpoint=f'{endpoint}/v1/traces')
-    else:
-        exporter = HTTPSpanExporter(endpoint=f'{endpoint}/v1/traces')
 
     provider.add_span_processor(BatchSpanProcessor(exporter))
     trace.set_tracer_provider(provider)
     return provider
 
 
-def _instrument_fastapi(app: object) -> None:
+def _instrument_fastapi(app: fastapi.FastAPI) -> None:
     """Instrument a FastAPI app with OpenTelemetry."""
     FastAPIInstrumentor.instrument_app(app)
 
 
 def _instrument_asgi(app: object) -> None:
-    """Instrument a Litestar or Quart app with generic ASGI middleware."""
+    """Instrument a Litestar or Quart app with generic ASGI middleware.
+
+    Both Litestar and Quart expose ``asgi_handler`` as the inner ASGI
+    callable. Wrapping it with the OTel middleware instruments all requests.
+    """
     app.asgi_handler = OpenTelemetryMiddleware(app.asgi_handler)  # type: ignore[attr-defined]
 
 
@@ -106,7 +111,7 @@ def setup_otel_instrumentation(
     # Detect framework and apply appropriate instrumentation.
     app_type = type(app).__name__
 
-    if app_type == 'FastAPI':
+    if isinstance(app, fastapi.FastAPI):
         _instrument_fastapi(app)
     elif app_type in ('Litestar', 'Quart'):
         _instrument_asgi(app)

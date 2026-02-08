@@ -25,10 +25,17 @@ Two servers run concurrently at startup:
 2. ``ai.run_main()`` starts the Genkit reflection server on ``:4000`` (dev only).
 """
 
+from collections.abc import Callable
+from typing import Any
+
 import uvicorn
 
+# ASGI application type — frameworks return callables matching the ASGI spec.
+# Using Callable[..., Any] since FastAPI, Litestar, and Quart all satisfy this.
+ASGIApp = Callable[..., Any]  # noqa: ANN401 - ASGI apps are callables with complex signatures
 
-async def serve_uvicorn(app: object, port: int, log_level: str) -> None:
+
+async def serve_uvicorn(app: ASGIApp, port: int, log_level: str) -> None:
     """Start the ASGI app via uvicorn.
 
     Args:
@@ -46,7 +53,7 @@ async def serve_uvicorn(app: object, port: int, log_level: str) -> None:
     await server.serve()
 
 
-async def serve_granian(app: object, port: int, log_level: str) -> None:
+async def serve_granian(app: ASGIApp, port: int, log_level: str) -> None:
     """Start the ASGI app via granian's embedded async server.
 
     Granian is a Rust-powered ASGI server that provides high throughput
@@ -78,7 +85,7 @@ async def serve_granian(app: object, port: int, log_level: str) -> None:
     await server.serve()
 
 
-async def serve_hypercorn(app: object, port: int, log_level: str) -> None:
+async def serve_hypercorn(app: ASGIApp, port: int, log_level: str) -> None:
     """Start the ASGI app via Hypercorn.
 
     Hypercorn supports HTTP/2 and is written by the same author as Quart,
