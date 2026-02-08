@@ -53,93 +53,93 @@ def _clear_spans() -> None:
 async def client() -> AsyncGenerator[AsyncClient, None]:
     """Create an async test client for the FastAPI app."""
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url='http://test') as ac:
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
 
 
 @pytest.mark.asyncio
 async def test_health_creates_trace_span(client: AsyncClient) -> None:
     """GET /health should produce a trace span with the correct HTTP attributes."""
-    response = await client.get('/health')
+    response = await client.get("/health")
     if response.status_code != 200:
-        pytest.fail(f'Expected 200, got {response.status_code}')
+        pytest.fail(f"Expected 200, got {response.status_code}")
 
     spans = otel_exporter.get_finished_spans()
     if not spans:
-        pytest.fail('Expected at least one span, got none')
+        pytest.fail("Expected at least one span, got none")
 
-    health_spans = [s for s in spans if s.attributes and s.attributes.get('http.route') == '/health']
+    health_spans = [s for s in spans if s.attributes and s.attributes.get("http.route") == "/health"]
     if not health_spans:
-        all_routes = [s.attributes.get('http.route', 'N/A') for s in spans if s.attributes]
-        pytest.fail(f'No span with http.route=/health. Routes found: {all_routes}')
+        all_routes = [s.attributes.get("http.route", "N/A") for s in spans if s.attributes]
+        pytest.fail(f"No span with http.route=/health. Routes found: {all_routes}")
 
     span = health_spans[0]
     if span.attributes is None:
-        pytest.fail('Span has no attributes')
-    attrs = dict(span.attributes)
-    method = attrs.get('http.method', attrs.get('http.request.method'))
-    if method != 'GET':
-        pytest.fail(f'Expected GET method, got {method}')
+        pytest.fail("Span has no attributes")
+    attrs = dict(span.attributes)  # ty: ignore[no-matching-overload]
+    method = attrs.get("http.method", attrs.get("http.request.method"))
+    if method != "GET":
+        pytest.fail(f"Expected GET method, got {method}")
 
 
 @pytest.mark.asyncio
 async def test_tell_joke_creates_trace_span(client: AsyncClient) -> None:
     """POST /tell-joke should produce a trace span."""
     mock_result = MagicMock()
-    mock_result.text = 'Why did the cat sit on the computer?'
+    mock_result.text = "Why did the cat sit on the computer?"
     mock_ai.generate = AsyncMock(return_value=mock_result)
 
-    response = await client.post('/tell-joke', json={'name': 'Mittens'})
+    response = await client.post("/tell-joke", json={"name": "Mittens"})
 
     if response.status_code != 200:
-        pytest.fail(f'Expected 200, got {response.status_code}')
+        pytest.fail(f"Expected 200, got {response.status_code}")
 
     spans = otel_exporter.get_finished_spans()
-    joke_spans = [s for s in spans if s.attributes and s.attributes.get('http.route') == '/tell-joke']
+    joke_spans = [s for s in spans if s.attributes and s.attributes.get("http.route") == "/tell-joke"]
     if not joke_spans:
-        all_routes = [s.attributes.get('http.route', 'N/A') for s in spans if s.attributes]
-        pytest.fail(f'No span for /tell-joke. Routes found: {all_routes}')
+        all_routes = [s.attributes.get("http.route", "N/A") for s in spans if s.attributes]
+        pytest.fail(f"No span for /tell-joke. Routes found: {all_routes}")
 
 
 @pytest.mark.asyncio
 async def test_trace_has_correct_service_name(client: AsyncClient) -> None:
     """Spans should carry the configured service name resource."""
-    await client.get('/health')
+    await client.get("/health")
 
     spans = otel_exporter.get_finished_spans()
     if not spans:
-        pytest.fail('No spans captured')
+        pytest.fail("No spans captured")
 
     resource = spans[0].resource
     service_name = resource.attributes.get(SERVICE_NAME)
-    if service_name != 'test-service':
+    if service_name != "test-service":
         pytest.fail(f'Expected service name "test-service", got {service_name!r}')
 
 
 @pytest.mark.asyncio
 async def test_multiple_requests_create_independent_spans(client: AsyncClient) -> None:
     """Each request should produce its own trace span with a unique trace ID."""
-    await client.get('/health')
-    await client.get('/health')
+    await client.get("/health")
+    await client.get("/health")
 
     spans = otel_exporter.get_finished_spans()
-    health_spans = [s for s in spans if s.attributes and s.attributes.get('http.route') == '/health']
+    health_spans = [s for s in spans if s.attributes and s.attributes.get("http.route") == "/health"]
     if len(health_spans) < 2:
-        pytest.fail(f'Expected at least 2 spans for /health, got {len(health_spans)}')
+        pytest.fail(f"Expected at least 2 spans for /health, got {len(health_spans)}")
 
     trace_ids = {s.context.trace_id for s in health_spans if s.context}
     if len(trace_ids) < 2:
-        pytest.fail(f'Expected unique trace IDs per request, got {len(trace_ids)}')
+        pytest.fail(f"Expected unique trace IDs per request, got {len(trace_ids)}")
 
 
 @pytest.mark.asyncio
 async def test_error_request_captures_span(client: AsyncClient) -> None:
     """A 404 request should still create a span."""
-    response = await client.get('/nonexistent-endpoint-for-testing')
+    response = await client.get("/nonexistent-endpoint-for-testing")
 
     if response.status_code != 404:
-        pytest.fail(f'Expected 404, got {response.status_code}')
+        pytest.fail(f"Expected 404, got {response.status_code}")
 
     spans = otel_exporter.get_finished_spans()
     if not spans:
-        pytest.fail('Expected at least one span even for 404 requests')
+        pytest.fail("Expected at least one span even for 404 requests")

@@ -54,19 +54,19 @@ def _create_provider(
     provider = TracerProvider(resource=resource)
 
     # Default to HTTP; gRPC is optional — only used if the package is installed.
-    exporter = HTTPSpanExporter(endpoint=f'{endpoint}/v1/traces')
+    exporter = HTTPSpanExporter(endpoint=f"{endpoint}/v1/traces")
 
-    if protocol == 'grpc':
+    if protocol == "grpc":
         try:
-            from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (  # noqa: PLC0415
+            from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (  # noqa: PLC0415  # ty: ignore[unresolved-import]  # type: ignore[reportMissingImports]
                 OTLPSpanExporter as GRPCSpanExporter,
             )
 
             exporter = GRPCSpanExporter(endpoint=endpoint)
         except ImportError:
             logger.warning(
-                'gRPC OTLP exporter not installed, falling back to HTTP. '
-                'Install with: pip install opentelemetry-exporter-otlp-proto-grpc'
+                "gRPC OTLP exporter not installed, falling back to HTTP. "
+                "Install with: pip install opentelemetry-exporter-otlp-proto-grpc"
             )
 
     provider.add_span_processor(BatchSpanProcessor(exporter))
@@ -113,14 +113,14 @@ def setup_otel_instrumentation(
 
     if isinstance(app, fastapi.FastAPI):
         _instrument_fastapi(app)
-    elif app_type in ('Litestar', 'Quart'):
+    elif app_type in ("Litestar", "Quart"):
         _instrument_asgi(app)
     else:
-        logger.warning('Unknown ASGI framework, skipping instrumentation', app_type=app_type)
+        logger.warning("Unknown ASGI framework, skipping instrumentation", app_type=app_type)
         return
 
     logger.info(
-        'OpenTelemetry tracing enabled',
+        "OpenTelemetry tracing enabled",
         endpoint=endpoint,
         protocol=protocol,
         service_name=service_name,

@@ -37,24 +37,188 @@ for your own Genkit projects.**
 
 ## Architecture
 
+### System overview
+
 ```
-                        ┌──────────────┐
-                   ┌───▶│   FastAPI    │───┐
-┌──────────────┐   │    └──────────────┘   │
-│  HTTP Client │───┤    ┌──────────────┐   │    ┌──────────────┐
-│  (curl, etc.)│   └───▶│   Litestar   │───┼───▶│  Genkit Flow │
-└──────────────┘        └──────────────┘   │    │  ai.generate │
-                     --framework selects   │    └──────┬───────┘
-                     one REST adapter      │           │
-┌──────────────┐                           │    ┌──────┴───────┐
-│  gRPC Client │───────────────────────────┘    │  Gemini API  │
-│  (grpcurl,   │    gRPC server :50051          └──────────────┘
-│   grpcui)    │    (reflection enabled)
-└──────────────┘
-                        ┌──────────────┐
-                        │  Genkit DevUI│
-                        │    :4000     │  (dev mode only)
-                        └──────────────┘
+┌─────────────────────────────────────────────────────────────────────┐
+│                        python -m src                                │
+│                                                                     │
+│  ┌─────────────┐   ┌───────────────────────────────────────────┐   │
+│  │  CLI + Config│──▶│           main.py  (entry point)          │   │
+│  │  config.py   │   │                                           │   │
+│  └─────────────┘   │   _create_app()         _serve_both()     │   │
+│                     │        │                   │    │          │   │
+│                     └────────┼───────────────────┼────┼──────────┘   │
+│                              ▼                   ▼    ▼              │
+│  ┌──────────── REST (ASGI) ──────────┐  ┌──── gRPC ────────────┐   │
+│  │                                   │  │                       │   │
+│  │  --framework selects one:         │  │  grpc_server.py       │   │
+│  │  ┌───────────┐ ┌──────────┐       │  │  GenkitServiceServicer│   │
+│  │  │  FastAPI   │ │ Litestar │       │  │  grpc.aio.server()   │   │
+│  │  │  (default) │ │          │       │  │                       │   │
+│  │  └─────┬─────┘ └────┬─────┘       │  │  Reflection enabled  │   │
+│  │        │    ┌────────┘             │  │  (grpcui / grpcurl)  │   │
+│  │        │    │  ┌──────────┐        │  │                       │   │
+│  │        │    │  │  Quart   │        │  └───────────┬───────────┘   │
+│  │        │    │  └────┬─────┘        │              │               │
+│  │        └────┴───────┘              │              │               │
+│  │              │                     │              │               │
+│  │  --server selects one:            │              │               │
+│  │  granian (Rust) │ uvicorn │ hypercorn │           │               │
+│  │  :8080                            │              │  :50051        │
+│  └───────────────┬───────────────────┘              │               │
+│                  │                                   │               │
+│                  ▼                                   ▼               │
+│  ┌──────────────────────────────────────────────────────────────┐   │
+│  │                     Genkit flows  (flows.py)                  │   │
+│  │                                                               │   │
+│  │  tell_joke  translate_text  describe_image  generate_character│   │
+│  │  pirate_chat  tell_story  generate_code  review_code          │   │
+│  │                                                               │   │
+│  │  Shared: @ai.flow() + @ai.tool() + Pydantic schemas          │   │
+│  └──────────────────────────┬───────────────────────────────────┘   │
+│                             │                                       │
+│  ┌──────────────────────────┼───────────────────────────────────┐   │
+│  │           Genkit runtime (ai = Genkit(...))                   │   │
+│  │  app_init.py — singleton, plugin loading, telemetry detect   │   │
+│  └──────────────────────────┬───────────────────────────────────┘   │
+│                             │                                       │
+└─────────────────────────────┼───────────────────────────────────────┘
+                              │
+                              ▼
+               ┌──────────────────────────┐
+               │      Gemini API          │
+               │  (Google AI / Vertex AI) │
+               └──────────────────────────┘
+```
+
+### Request dataflow
+
+```
+  Client                 Server                         External
+  ──────                 ──────                         ────────
+
+  HTTP POST              ┌───────────────┐
+  /tell-joke ──────────▶ │  FastAPI /     │
+  Content-Type:          │  Litestar /    │
+  application/json       │  Quart         │
+                         │  (route handler)│
+                         └───────┬────────┘
+                                 │
+  grpcurl TellJoke       ┌───────┴────────┐
+  -plaintext ──────────▶ │  gRPC servicer │
+  localhost:50051        │  (grpc_server) │
+                         └───────┬────────┘
+                                 │
+                                 ▼
+                         ┌───────────────┐      ┌─────────────────┐
+                         │  Genkit Flow  │─────▶│  Pydantic       │
+                         │  (flows.py)   │      │  validate input │
+                         └───────┬───────┘      └─────────────────┘
+                                 │
+                      ┌──────────┼──────────┐
+                      ▼          ▼          ▼
+               ┌──────────┐ ┌────────┐ ┌────────┐
+               │ai.generate│ │ai.run()│ │@ai.tool│
+               │  (model)  │ │(traced │ │get_    │
+               │           │ │ step)  │ │current_│
+               │           │ │        │ │time    │
+               └─────┬─────┘ └────────┘ └────────┘
+                     │
+                     ▼
+              ┌──────────────┐
+              │  Gemini API  │
+              │  (generate)  │
+              └──────┬───────┘
+                     │
+                     ▼
+              ┌──────────────┐      ┌──────────────────┐
+              │  Structured  │─────▶│  Pydantic model  │
+              │  JSON output │      │  (response_model) │
+              └──────┬───────┘      └──────────────────┘
+                     │
+                     ▼
+              ┌──────────────┐
+              │  JSON / SSE  │ ←── REST response
+              │  Protobuf    │ ←── gRPC response
+              └──────────────┘
+```
+
+### Streaming dataflow (SSE and gRPC)
+
+```
+  REST streaming (/tell-joke/stream, /tell-story/stream):
+
+    Client                   Handler                     Genkit
+    ──────                   ───────                     ──────
+    POST /tell-joke/stream
+    ─────────────────────▶  ai.generate_stream()  ────▶  Gemini
+                                                          │
+                            ◀──── chunk.text ◀────────────┘
+    ◀── data: {"chunk":...}                               │
+                            ◀──── chunk.text ◀────────────┘
+    ◀── data: {"chunk":...}                               │
+    ...                     ...                           ...
+                            ◀──── final response ◀────────┘
+    ◀── data: {"done":true}
+
+
+  REST streaming (/tell-story/stream) — flow-level streaming:
+
+    Client                   Handler                     Flow
+    ──────                   ───────                     ────
+    POST /tell-story/stream
+    ─────────────────────▶  tell_story.stream()  ────▶  ctx.send_chunk()
+                                                          │
+                            ◀──── chunk ◀─────────────────┘
+    ◀── data: {"chunk":...}                               │
+    ...                     ...                           ...
+                            ◀──── final ◀─────────────────┘
+    ◀── data: {"done":true}
+
+
+  gRPC server streaming (TellStory):
+
+    Client                   Servicer                    Flow
+    ──────                   ────────                    ────
+    TellStory(StoryRequest)
+    ─────────────────────▶  tell_story.stream()  ────▶  ctx.send_chunk()
+                                                          │
+                            ◀──── chunk ◀─────────────────┘
+    ◀── StoryChunk{text}                                  │
+                            ◀──── chunk ◀─────────────────┘
+    ◀── StoryChunk{text}                                  │
+    ...                     ...                           ...
+    ◀── (stream ends)       await future
+```
+
+### Telemetry dataflow
+
+```
+  Request
+    │
+    ▼
+  ┌──────────────────┐    ┌──────────────────────────────────────┐
+  │  ASGI middleware  │    │  Telemetry auto-detection            │
+  │  (OpenTelemetry)  │    │  (app_init.py at import time)        │
+  │                   │    │                                      │
+  │  Creates root     │    │  K_SERVICE?  ──▶ GCP Cloud Trace     │
+  │  span for each    │    │  AWS_EXEC?   ──▶ AWS X-Ray           │
+  │  HTTP request     │    │  CONTAINER?  ──▶ Azure App Insights  │
+  └────────┬──────────┘    │  OTLP_EP?   ──▶ Generic OTLP        │
+           │               │  (none)     ──▶ No export            │
+           ▼               └──────────────────────────────────────┘
+  ┌──────────────────┐
+  │  Genkit flow     │──▶ child span: "tell_joke"
+  │                   │──▶ child span: "sanitize-input" (ai.run)
+  │                   │──▶ child span: "ai.generate" (model call)
+  └────────┬──────────┘
+           │
+           ▼
+  ┌──────────────────┐
+  │  OTLP exporter   │──▶  Jaeger / Cloud Trace / X-Ray / etc.
+  │  (HTTP or gRPC)  │
+  └──────────────────┘
 ```
 
 Both REST and gRPC endpoints call the **same** Genkit flows, so traces,
@@ -66,62 +230,126 @@ metrics, and the DevUI work identically regardless of protocol.
 src/
 ├── __init__.py          — Package marker
 ├── __main__.py          — python -m src entry point
-├── app_init.py          — Genkit singleton, platform telemetry
-├── config.py            — Settings, env-file handling, CLI parsing
-├── flows.py             — Genkit tools and flows
+├── app_init.py          — Genkit singleton, plugin loading, platform telemetry
+├── asgi.py              — ASGI app factory for gunicorn (multi-worker production)
+├── cache.py             — TTL + LRU response cache for idempotent flows
+├── circuit_breaker.py   — Circuit breaker for LLM API failure protection
+├── config.py            — Settings (pydantic-settings), env files, CLI args
+├── connection.py        — Connection pool / keep-alive tuning for outbound HTTP
+├── flows.py             — @ai.flow() and @ai.tool() definitions
+├── logging.py           — Structured logging (Rich + structlog, JSON mode)
+├── main.py              — CLI entry point: parse args → create app → start servers
+├── rate_limit.py        — Token-bucket rate limiting (ASGI + gRPC)
+├── resilience.py        — Shared singletons for cache + circuit breaker
+├── schemas.py           — Pydantic input/output models (shared by all adapters)
+├── security.py          — Security headers, body size, request ID middleware
+├── sentry_init.py       — Optional Sentry error tracking
+├── server.py            — ASGI server helpers (granian / uvicorn / hypercorn)
+├── telemetry.py         — OpenTelemetry OTLP setup + framework instrumentation
 ├── frameworks/
 │   ├── __init__.py      — Framework adapter package
-│   ├── fastapi_app.py   — FastAPI app factory + routes
-│   ├── litestar_app.py  — Litestar app factory + routes
-│   └── quart_app.py     — Quart app factory + routes
+│   ├── fastapi_app.py   — FastAPI create_app(ai) factory + routes
+│   ├── litestar_app.py  — Litestar create_app(ai) factory + routes
+│   └── quart_app.py     — Quart create_app(ai) factory + routes
 ├── generated/           — Protobuf + gRPC stubs (auto-generated)
 │   ├── genkit_sample_pb2.py
 │   └── genkit_sample_pb2_grpc.py
-├── grpc_server.py       — gRPC service implementation
-├── logging.py           — Structured logging (Rich + structlog)
-├── main.py              — CLI entry point
-├── schemas.py           — Pydantic input/output models
-├── server.py            — ASGI server helpers (uvicorn / granian)
-└── telemetry.py         — OpenTelemetry OTLP instrumentation
+└── grpc_server.py       — GenkitServiceServicer + serve_grpc()
+gunicorn.conf.py         — Gunicorn config for multi-worker production deployments
 protos/
-└── genkit_sample.proto  — gRPC service definition
+└── genkit_sample.proto  — gRPC service definition (genkit.sample.v1)
+prompts/
+└── code_review.prompt   — Dotprompt template for /review-code
 ```
 
-## REST Endpoints (`:8080`)
+## Endpoints
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/tell-joke` | Non-streaming joke — returns full JSON |
-| `POST` | `/tell-joke/stream` | SSE streaming via `ai.generate_stream()` |
-| `POST` | `/tell-story/stream` | SSE streaming via `flow.stream()` |
-| `POST` | `/translate` | Structured translation with tool use |
-| `POST` | `/describe-image` | Multimodal — describe an image from URL |
-| `POST` | `/generate-character` | Structured RPG character generation |
-| `POST` | `/generate-code` | Generate code from a description (structured output) |
-| `POST` | `/review-code` | Code review via Dotprompt (.prompt file) |
-| `POST` | `/chat` | Pirate captain persona (system prompt) |
-| `GET`  | `/health` | Health check |
-| `GET`  | `/docs` | Swagger UI (FastAPI), Schema (Litestar), or N/A (Quart) |
+All three REST frameworks expose **identical routes** — only the internal
+plumbing differs (see [Framework Comparison](#framework-comparison) below).
+The gRPC service mirrors the REST routes 1:1.
 
-## gRPC Endpoints (`:50051`)
+### Endpoint map (REST + gRPC side by side)
 
-Every gRPC RPC calls the same Genkit flow as the REST endpoint above.
-The service is defined in `protos/genkit_sample.proto`.
+| Genkit Flow | REST Endpoint | gRPC RPC | Input Schema | Output Schema | Genkit Feature |
+|-------------|---------------|----------|--------------|---------------|----------------|
+| `tell_joke` | `POST /tell-joke` | `TellJoke` (unary) | `JokeInput{name, username}` | `JokeResponse{joke, username}` | Basic flow |
+| *(handler)* | `POST /tell-joke/stream` | — | `JokeInput{name}` | SSE `{chunk}...{done, joke}` | `ai.generate_stream()` |
+| `tell_story` | `POST /tell-story/stream` | `TellStory` (server stream) | `StoryInput{topic}` | SSE `{chunk}...{done, story}` / `stream StoryChunk` | `flow.stream()` + `ctx.send_chunk()` |
+| `translate_text` | `POST /translate` | `TranslateText` (unary) | `TranslateInput{text, target_language}` | `TranslationResult{original_text, translated_text, target_language, confidence}` | Structured output + tool use + traced step |
+| `describe_image` | `POST /describe-image` | `DescribeImage` (unary) | `ImageInput{image_url}` | `ImageResponse{description, image_url}` | Multimodal (text + image) |
+| `generate_character` | `POST /generate-character` | `GenerateCharacter` (unary) | `CharacterInput{name}` | `RpgCharacter{name, back_story, abilities, skills}` | Structured output (nested) |
+| `pirate_chat` | `POST /chat` | `PirateChat` (unary) | `ChatInput{question}` | `ChatResponse{answer, persona}` | System prompt |
+| `generate_code` | `POST /generate-code` | `GenerateCode` (unary) | `CodeInput{description, language}` | `CodeOutput{code, language, explanation, filename}` | Structured output |
+| `review_code` | `POST /review-code` | `ReviewCode` (unary) | `CodeReviewInput{code, language}` | `CodeReviewResponse{review}` (JSON) | Dotprompt (.prompt file) |
+| *(built-in)* | `GET /health` | `Health` (unary) | — | `{status: "ok"}` | Health check |
+| *(built-in)* | `GET /docs` | *(reflection)* | — | Swagger UI / OpenAPI schema | API docs |
 
-| RPC | Type | Description |
-|-----|------|-------------|
-| `Health` | Unary | Health check |
-| `TellJoke` | Unary | Generate a joke |
-| `TranslateText` | Unary | Structured translation with tool use |
-| `DescribeImage` | Unary | Multimodal — describe an image from URL |
-| `GenerateCharacter` | Unary | Structured RPG character generation |
-| `PirateChat` | Unary | Pirate captain persona (system prompt) |
-| `TellStory` | Server streaming | Stream a story chunk-by-chunk |
-| `GenerateCode` | Unary | Generate code (structured output) |
-| `ReviewCode` | Unary | Code review via Dotprompt |
+### REST endpoints (`:8080`)
 
-gRPC reflection is enabled, so `grpcui` and `grpcurl` can discover
-methods without a `.proto` file.
+All three frameworks serve on the same port with the same routes. The
+`--framework` flag selects which adapter is used at startup.
+
+| Method | Path | Description | Request Body | Response |
+|--------|------|-------------|--------------|----------|
+| `POST` | `/tell-joke` | Generate a joke | `{"name": "Mittens", "username": null}` | `{"joke": "...", "username": null}` |
+| `POST` | `/tell-joke/stream` | SSE streaming joke | `{"name": "Python"}` | `data: {"chunk": "Why"}\ndata: {"chunk": " did"}...\ndata: {"done": true, "joke": "..."}` |
+| `POST` | `/tell-story/stream` | SSE streaming story (flow-level) | `{"topic": "a robot learning to paint"}` | `data: {"chunk": "Once upon"}...\ndata: {"done": true, "story": "..."}` |
+| `POST` | `/translate` | Structured translation + tool use | `{"text": "Hello", "target_language": "Japanese"}` | `{"original_text": "Hello", "translated_text": "...", "target_language": "Japanese", "confidence": "high"}` |
+| `POST` | `/describe-image` | Multimodal image description | `{"image_url": "https://..."}` | `{"description": "...", "image_url": "https://..."}` |
+| `POST` | `/generate-character` | Structured RPG character | `{"name": "Luna"}` | `{"name": "Luna", "backStory": "...", "abilities": [...], "skills": {"strength": 80, ...}}` |
+| `POST` | `/generate-code` | Code generation (structured) | `{"description": "reverse a linked list", "language": "python"}` | `{"code": "...", "language": "python", "explanation": "...", "filename": "reverse.py"}` |
+| `POST` | `/review-code` | Code review via Dotprompt | `{"code": "def add(a, b):...", "language": "python"}` | `{"summary": "...", "issues": [...], ...}` |
+| `POST` | `/chat` | Pirate captain persona | `{"question": "Best programming language?"}` | `{"answer": "Arrr! ...", "persona": "pirate captain"}` |
+| `GET`  | `/health` | Health check | — | `{"status": "ok"}` |
+| `GET`  | `/docs` | API documentation | — | Swagger UI (FastAPI), Schema explorer (Litestar), N/A (Quart) |
+
+**Framework-specific differences:**
+
+| Aspect | FastAPI | Litestar | Quart |
+|--------|---------|----------|-------|
+| **Request body** | Pydantic model auto-parsed | Pydantic model auto-parsed | Manual `request.get_json()` + model init |
+| **Response** | Return Pydantic model directly | Return Pydantic model directly | Return `model.model_dump()` dict |
+| **SSE streaming** | `StreamingResponse(gen())` | `Stream(iterator=gen())` | `Response(gen(), content_type=...)` |
+| **Auth header** | `Header(default=None)` param | Via `data.username` field | `request.headers.get(...)` |
+| **API docs** | `/docs` (Swagger UI) + `/redoc` | `/schema` (built-in explorer) | None (Flask-style) |
+| **Source file** | `src/frameworks/fastapi_app.py` | `src/frameworks/litestar_app.py` | `src/frameworks/quart_app.py` |
+
+### gRPC endpoints (`:50051`)
+
+The gRPC service is defined in `protos/genkit_sample.proto` under package
+`genkit.sample.v1`. Every RPC delegates to the same Genkit flow used by
+REST, so traces are identical regardless of protocol.
+
+| RPC | Type | Request | Response | Genkit Flow |
+|-----|------|---------|----------|-------------|
+| `Health` | Unary | `HealthRequest{}` | `HealthResponse{status}` | *(direct)* |
+| `TellJoke` | Unary | `JokeRequest{name, username}` | `JokeResponse{joke, username}` | `tell_joke` |
+| `TranslateText` | Unary | `TranslateRequest{text, target_language}` | `TranslationResponse{original_text, translated_text, target_language, confidence}` | `translate_text` |
+| `DescribeImage` | Unary | `ImageRequest{image_url}` | `ImageResponse{description, image_url}` | `describe_image` |
+| `GenerateCharacter` | Unary | `CharacterRequest{name}` | `RpgCharacter{name, back_story, abilities[], skills{strength, charisma, endurance}}` | `generate_character` |
+| `PirateChat` | Unary | `ChatRequest{question}` | `ChatResponse{answer, persona}` | `pirate_chat` |
+| `TellStory` | **Server streaming** | `StoryRequest{topic}` | `stream StoryChunk{text}` | `tell_story` (via `flow.stream()`) |
+| `GenerateCode` | Unary | `CodeRequest{description, language}` | `CodeResponse{code, language, explanation, filename}` | `generate_code` |
+| `ReviewCode` | Unary | `CodeReviewRequest{code, language}` | `CodeReviewResponse{review}` (JSON string) | `review_code` |
+
+gRPC **reflection** is enabled, so `grpcui` and `grpcurl` can discover
+all methods without needing the `.proto` file.
+
+**How gRPC maps to REST:**
+
+```
+  gRPC                          REST                        Genkit Flow
+  ────                          ────                        ───────────
+  TellJoke(JokeRequest)    ←→   POST /tell-joke             tell_joke()
+  TellStory(StoryRequest)  ←→   POST /tell-story/stream     tell_story()
+  TranslateText(...)       ←→   POST /translate              translate_text()
+  DescribeImage(...)       ←→   POST /describe-image         describe_image()
+  GenerateCharacter(...)   ←→   POST /generate-character     generate_character()
+  PirateChat(...)          ←→   POST /chat                   pirate_chat()
+  GenerateCode(...)        ←→   POST /generate-code          generate_code()
+  ReviewCode(...)          ←→   POST /review-code            review_code()
+  Health(HealthRequest)    ←→   GET  /health                 (direct)
+```
 
 ## Setup
 
@@ -138,7 +366,7 @@ The `./setup.sh` script auto-detects your OS and installs all tools:
 |------|-------|-----------------|--------|
 | **uv** | curl installer | curl installer | curl installer |
 | **just** | `brew install just` | `apt install just` (24.04+) or official installer | `dnf install just` (39+) or official installer |
-| **podman** | `brew install podman` | `apt install podman` | `dnf install podman` |
+| **podman** (or docker) | `brew install podman` | `apt install podman` | `dnf install podman` |
 | **genkit CLI** | `npm install -g genkit-cli` | `npm install -g genkit-cli` | `npm install -g genkit-cli` |
 | **grpcurl** | `brew install grpcurl` | `go install .../grpcurl@latest` or prebuilt binary | `go install .../grpcurl@latest` or prebuilt binary |
 | **grpcui** | `brew install grpcui` | `go install .../grpcui@latest` | `go install .../grpcui@latest` |
@@ -275,7 +503,7 @@ reflection server entirely:
 # Production: only the ASGI app runs, no DevUI on :4000
 GENKIT_ENV=prod python -m src
 
-# In Docker/Cloud Run/etc., GENKIT_ENV is not set → production by default
+# In containers/Cloud Run/etc., GENKIT_ENV is not set → production by default
 python -m src
 ```
 
@@ -483,7 +711,7 @@ Run `just` to see all available commands:
 
 ```
 just                        # Show all commands
-just dev                    # Start app + Jaeger (auto-installs podman)
+just dev                    # Start app + Jaeger (uses podman or docker)
 just dev-litestar           # Same, with Litestar framework
 just dev-quart              # Same, with Quart framework
 just stop                   # Stop everything (app, gRPC, DevUI, Jaeger)
@@ -507,11 +735,25 @@ just clean                  # Remove build artifacts
 
 ### Container (podman or docker)
 
+The `Containerfile` uses a **distroless** runtime image
+(`gcr.io/distroless/python3-debian13:nonroot`) for a minimal, secure
+production image — no shell, no package manager, runs as non-root
+(Python 3.13, Debian 13 trixie).
+
+All scripts and `just` targets auto-detect which container runtime is
+available, preferring **podman** and falling back to **docker**.
+
 ```bash
-# Build the image (podman preferred; replace with `docker` if needed)
-podman build -t genkit-endpoints .
+# Build the image (auto-detects podman or docker via `just`)
+just build
+
+# Or directly — replace `podman` with `docker` if that's what you have:
+podman build -f Containerfile -t genkit-endpoints .
 
 # Run locally (expose both REST and gRPC ports)
+just run-container
+
+# Or directly:
 podman run -p 8080:8080 -p 50051:50051 -e GEMINI_API_KEY=$GEMINI_API_KEY genkit-endpoints
 
 # Push to a registry (e.g. Google Artifact Registry)
@@ -533,7 +775,7 @@ auto-scales to zero, and sets `PORT` automatically.
 Or manually:
 
 ```bash
-gcloud run deploy genkit-asgi \
+gcloud run deploy genkit-endpoints \
   --source . \
   --region us-central1 \
   --set-env-vars GEMINI_API_KEY=$GEMINI_API_KEY \
@@ -613,7 +855,7 @@ Each platform has its own way to provide `GEMINI_API_KEY` securely:
 | Platform | Quick start | Production recommendation |
 |----------|------------|-----------------------------|
 | **Local dev** | `export GEMINI_API_KEY=...` | Use [dotenvx](https://dotenvx.com/) with `.local.env` |
-| **Docker** | `docker run -e GEMINI_API_KEY=... ` | Mount from vault / CI secret |
+| **Container** | `podman run -e GEMINI_API_KEY=... ` | Mount from vault / CI secret |
 | **Cloud Run** | `--set-env-vars GEMINI_API_KEY=...` | [Secret Manager](https://cloud.google.com/run/docs/configuring/services/secrets) |
 | **App Engine Flex** | `env_variables` in `app.yaml` | [Secret Manager](https://cloud.google.com/appengine/docs/flexible/reference/app-yaml#secrets) |
 | **Firebase + Cloud Run** | Same as Cloud Run | Same as Cloud Run |
@@ -628,7 +870,7 @@ Each platform has its own way to provide `GEMINI_API_KEY` securely:
 echo -n "$GEMINI_API_KEY" | gcloud secrets create gemini-api-key --data-file=-
 
 # 2. Deploy with the secret mounted as an env var
-gcloud run deploy genkit-asgi \
+gcloud run deploy genkit-endpoints \
   --source . \
   --set-secrets GEMINI_API_KEY=gemini-api-key:latest \
   --allow-unauthenticated
@@ -636,6 +878,39 @@ gcloud run deploy genkit-asgi \
 
 > **Tip:** The deploy scripts use plaintext env vars for quick demos.
 > For production, always use your platform's native secrets manager.
+
+### GitHub Actions CI/CD
+
+Pre-built GitHub Actions workflows are included in `.github/workflows/`.
+All are **disabled by default** (manual `workflow_dispatch` trigger only).
+
+| Workflow | File | What it does |
+|----------|------|-------------|
+| **CI** | `ci.yml` | Lint, type-check (ty + pyrefly + pyright), test (Python 3.10-3.13), security scan |
+| **Cloud Run** | `deploy-cloudrun.yml` | Build from source, deploy to Cloud Run via Workload Identity Federation |
+| **App Engine** | `deploy-appengine.yml` | Deploy to App Engine Flex via Workload Identity Federation |
+| **Firebase Hosting** | `deploy-firebase.yml` | Deploy to Cloud Run + Firebase Hosting proxy |
+| **AWS App Runner** | `deploy-aws.yml` | Build container, push to ECR, deploy to App Runner via OIDC |
+| **Azure Container Apps** | `deploy-azure.yml` | Build container, push to ACR, deploy to Container Apps via OIDC |
+| **Fly.io** | `deploy-flyio.yml` | Deploy container to Fly.io via deploy token |
+
+**To enable CI on push/PR**, uncomment the `push` / `pull_request` triggers
+in `ci.yml`. For deploy workflows, use the GitHub UI "Run workflow" button
+or wire them to run on release tags.
+
+**Required secrets per platform:**
+
+| Platform | Secrets |
+|----------|---------|
+| CI | (none) |
+| Cloud Run / App Engine / Firebase | `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_SERVICE_ACCOUNT`, `GCP_WORKLOAD_IDENTITY`, `GEMINI_API_KEY` |
+| AWS | `AWS_ROLE_ARN`, `AWS_REGION`, `AWS_ECR_REPOSITORY`, `GEMINI_API_KEY` |
+| Azure | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_ACR_NAME`, `AZURE_RESOURCE_GROUP`, `GEMINI_API_KEY` |
+| Fly.io | `FLY_API_TOKEN`, `GEMINI_API_KEY` |
+
+> All deploy workflows use **OIDC / Workload Identity Federation** (no
+> long-lived credentials). See each workflow file's header comments for
+> detailed setup instructions.
 
 ## Telemetry
 
@@ -670,7 +945,8 @@ pip install "web-endpoints-hello[observability]"
 ### Local Tracing with Jaeger
 
 `just dev` **automatically starts Jaeger** for local trace visualization.
-If podman isn't installed, it will be installed via Homebrew (macOS) or
+The Jaeger script uses **podman** if available, falling back to **docker**.
+If neither is installed, podman will be installed via Homebrew (macOS) or
 your system package manager (Linux). The podman machine is initialized
 and started automatically on macOS.
 
@@ -726,7 +1002,47 @@ This sample is designed to be self-contained. To use it as a starting point:
 # Copy the sample
 cp -r web-endpoints-hello my-project
 cd my-project
+```
 
+### Pin Genkit to a release version
+
+Inside the monorepo, Genkit dependencies resolve to the local workspace
+packages (via `[tool.uv.sources]` in the parent `py/pyproject.toml`).
+When you copy the sample out, you **must** pin them to a released version
+so `uv sync` / `pip install` pulls from PyPI instead.
+
+Edit `pyproject.toml` and add version specifiers to every `genkit*`
+dependency (check [PyPI](https://pypi.org/project/genkit/) for the
+latest version):
+
+```toml
+# Before (repo version — no pin, resolved via workspace):
+"genkit",
+"genkit-plugin-google-genai",
+
+# After (release version — pinned to PyPI):
+"genkit>=0.5.0",
+"genkit-plugin-google-genai>=0.5.0",
+```
+
+Do the same for any optional telemetry plugins you enable:
+
+```toml
+[project.optional-dependencies]
+aws = ["genkit-plugin-amazon-bedrock>=0.5.0"]
+azure = ["genkit-plugin-microsoft-foundry>=0.5.0"]
+gcp = ["genkit-plugin-google-cloud>=0.5.0"]
+observability = ["genkit-plugin-observability>=0.5.0"]
+```
+
+> **Tip:** To find the latest release version, run:
+> ```bash
+> pip index versions genkit 2>/dev/null || pip install genkit== 2>&1 | grep -oP '[\d.]+'
+> ```
+
+### Customize and run
+
+```bash
 # Update pyproject.toml with your project name
 # Update the Genkit flows in src/flows.py
 # Update schemas in src/schemas.py
@@ -741,6 +1057,246 @@ uv sync
 
 All dependencies are declared in `pyproject.toml` — no external imports
 from the genkit repo are required.
+
+## Performance & Resilience
+
+Production LLM services face unique challenges: expensive API calls,
+unpredictable latency, and bursty traffic. This sample includes four
+production-hardening features that address common deployment issues.
+
+### Response cache (`src/cache.py`)
+
+An in-memory TTL + LRU cache for idempotent flows (translate, describe-image,
+generate-character, generate-code, review-code). Identical inputs return
+cached results without making another LLM API call.
+
+| Setting | Env Var | Default | Description |
+|---------|---------|---------|-------------|
+| `cache_enabled` | `CACHE_ENABLED` | `true` | Enable/disable caching |
+| `cache_ttl` | `CACHE_TTL` | `300` | Time-to-live in seconds |
+| `cache_max_size` | `CACHE_MAX_SIZE` | `1024` | Maximum cached entries (LRU eviction) |
+
+Non-idempotent flows (tell-joke, pirate-chat) and streaming flows
+(tell-story) are not cached.
+
+### Circuit breaker (`src/circuit_breaker.py`)
+
+Protects against cascading failures when the LLM API is degraded. After
+`CB_FAILURE_THRESHOLD` consecutive failures, the circuit opens and
+subsequent calls fail immediately with 503 instead of blocking workers.
+
+```
+CLOSED ──[failures >= threshold]──► OPEN
+  ▲                                   │
+  │                              [recovery_timeout]
+  │                                   │
+  └───[probe succeeds]─── HALF_OPEN ◄─┘
+```
+
+| Setting | Env Var | Default | Description |
+|---------|---------|---------|-------------|
+| `cb_enabled` | `CB_ENABLED` | `true` | Enable/disable circuit breaker |
+| `cb_failure_threshold` | `CB_FAILURE_THRESHOLD` | `5` | Failures before opening |
+| `cb_recovery_timeout` | `CB_RECOVERY_TIMEOUT` | `30` | Seconds before half-open probe |
+
+### Connection tuning (`src/connection.py`)
+
+Configures keep-alive timeouts and connection pool sizes for outbound
+HTTP clients (LLM API calls) and inbound ASGI servers.
+
+| Setting | Env Var | Default | Description |
+|---------|---------|---------|-------------|
+| `llm_timeout` | `LLM_TIMEOUT` | `120000` | LLM API timeout (ms) |
+| `keep_alive_timeout` | `KEEP_ALIVE_TIMEOUT` | `75` | Server keep-alive (s) — must exceed LB idle timeout |
+| — | `HTTPX_POOL_MAX` | `100` | Max outbound connections |
+| — | `HTTPX_POOL_MAX_KEEPALIVE` | `20` | Max idle keep-alive connections |
+
+The server keep-alive (75s) is set above the typical load balancer idle
+timeout (60s for Cloud Run, ALB, Azure Front Door) to prevent sporadic
+502 errors.
+
+### Multi-worker production (`gunicorn.conf.py`)
+
+For multi-core production deployments, use gunicorn with UvicornWorker:
+
+```bash
+# Multi-worker REST server (use `just prod` as shortcut)
+gunicorn -c gunicorn.conf.py 'src.asgi:create_app()'
+
+# Override worker count
+WEB_CONCURRENCY=4 gunicorn -c gunicorn.conf.py 'src.asgi:create_app()'
+```
+
+| Setting | Env Var | Default | Description |
+|---------|---------|---------|-------------|
+| Workers | `WEB_CONCURRENCY` | `(CPU * 2) + 1` | Worker processes (capped at 12) |
+| Timeout | `WORKER_TIMEOUT` | `120` | Kill hung workers after N seconds |
+| Keep-alive | `KEEP_ALIVE` | `75` | Server keep-alive timeout |
+| Max requests | `MAX_REQUESTS` | `10000` | Recycle workers to prevent memory leaks |
+
+For local development, continue using `python -m src` (or `just dev`) which
+runs a single-process server with the gRPC server and Genkit DevUI.
+
+## Security
+
+This sample includes defense-in-depth security hardening that works
+identically across all three frameworks (FastAPI, Litestar, Quart) and
+the gRPC server.
+
+### Security Headers
+
+Every HTTP response includes OWASP-recommended headers via
+`SecurityHeadersMiddleware` (pure ASGI, no framework dependency):
+
+| Header | Value | Purpose |
+|--------|-------|---------|
+| `X-Content-Type-Options` | `nosniff` | Prevent MIME-type sniffing |
+| `X-Frame-Options` | `DENY` | Block clickjacking |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Limit referrer leakage |
+| `X-XSS-Protection` | `0` | Disable legacy XSS filter (rely on CSP) |
+| `Content-Security-Policy` | `default-src 'none'` | API-only — no inline resources |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | Restrict browser features |
+| `Cross-Origin-Opener-Policy` | `same-origin` | Prevent cross-origin embedding |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | HTTPS only (added over HTTPS) |
+
+### CORS
+
+Configurable via `CORS_ALLOWED_ORIGINS` (comma-separated, default: `*`
+for development). Uses Starlette's `CORSMiddleware`. In production, set
+this to your frontend domain(s):
+
+```bash
+CORS_ALLOWED_ORIGINS=https://app.example.com,https://admin.example.com
+```
+
+### Rate Limiting
+
+Token-bucket rate limiting applied per client IP at both layers:
+
+- **REST**: `RateLimitMiddleware` (ASGI) — returns 429 with `Retry-After`
+- **gRPC**: `GrpcRateLimitInterceptor` — returns `RESOURCE_EXHAUSTED`
+
+Configurable via `RATE_LIMIT_DEFAULT` (default: `60/minute`). Health
+endpoints (`/health`, `/healthz`, `/ready`, `/readyz`) are exempt.
+
+```bash
+RATE_LIMIT_DEFAULT=100/minute   # 100 requests per minute per IP
+```
+
+### Request Body Size Limit
+
+`MaxBodySizeMiddleware` rejects requests whose `Content-Length` exceeds
+`MAX_BODY_SIZE` (default: 1 MB / 1,048,576 bytes) with 413 Payload Too
+Large. The gRPC server applies the same limit via
+`grpc.max_receive_message_length`.
+
+```bash
+MAX_BODY_SIZE=2097152   # 2 MB
+```
+
+### Input Validation (Pydantic Constraints)
+
+All input models in `src/schemas.py` include `Field` constraints that
+reject malformed input before it reaches any flow:
+
+| Constraint | Example | Models |
+|-----------|---------|--------|
+| `max_length` | Name ≤ 200, text ≤ 10,000, code ≤ 50,000 | All string inputs |
+| `min_length` | Text ≥ 1 (no empty strings) | `text`, `code`, `description`, `question` |
+| `ge` / `le` | 0 ≤ skill ≤ 100 | `Skills.strength`, `.charisma`, `.endurance` |
+| `max_length` (list) | abilities ≤ 10 items | `RpgCharacter.abilities` |
+| `pattern` | `^[a-zA-Z#+]+$` | `CodeInput.language` (prevent injection) |
+
+### Trusted Hosts
+
+When `TRUSTED_HOSTS` is set, Starlette's `TrustedHostMiddleware`
+rejects requests with spoofed `Host` headers (returns 400):
+
+```bash
+TRUSTED_HOSTS=api.example.com,localhost
+```
+
+### Sentry Error Tracking (Optional)
+
+Set `SENTRY_DSN` to enable Sentry error reporting and performance
+monitoring. The SDK auto-detects the active framework:
+
+```bash
+SENTRY_DSN=https://examplePublicKey@o0.ingest.sentry.io/0
+SENTRY_TRACES_SAMPLE_RATE=0.1       # 10% of transactions (default)
+SENTRY_ENVIRONMENT=production        # or staging, dev, etc.
+```
+
+PII is stripped by default (`send_default_pii=False`). Install with:
+
+```bash
+pip install "sentry-sdk[fastapi,litestar,quart,grpc]"
+# or add the [sentry] extra:
+pip install "web-endpoints-hello[sentry]"
+```
+
+### gRPC Interceptors
+
+The gRPC server applies interceptors in this order:
+
+1. **GrpcLoggingInterceptor** — logs every RPC call with method, duration,
+   and status via structlog.
+2. **GrpcRateLimitInterceptor** — token-bucket rate limiting (same
+   algorithm as REST, configurable via `RATE_LIMIT_DEFAULT`).
+3. **Max message size** — `grpc.max_receive_message_length` set to 1 MB.
+
+### License Compliance
+
+Scan dependencies for license compliance:
+
+```bash
+just licenses   # Verify all deps use permissive licenses
+```
+
+Allowlist: Apache-2.0, MIT, BSD-3-Clause, BSD-2-Clause, PSF-2.0, ISC,
+Python-2.0, MPL-2.0.
+
+### Vulnerability Scanning
+
+Scan dependencies for known CVEs:
+
+```bash
+just audit      # pip-audit checks against PyPA advisory database
+just security   # Run both audit + licenses
+```
+
+### Distroless Container
+
+The `Containerfile` uses `gcr.io/distroless/python3-debian13:nonroot`:
+
+- No shell, no package manager, no `setuid` binaries
+- Runs as uid 65534 (nonroot)
+- ~50 MB base image (vs ~150 MB for python:3.13-slim)
+
+### Production Hardening Checklist
+
+| Item | How | Default |
+|------|-----|---------|
+| TLS termination | Load balancer / reverse proxy | Not included (use Cloud Run, nginx, etc.) |
+| Trusted hosts | `TRUSTED_HOSTS=api.example.com` | Disabled |
+| CORS lockdown | `CORS_ALLOWED_ORIGINS=https://app.example.com` | `*` (open) |
+| Rate limit tuning | `RATE_LIMIT_DEFAULT=100/minute` | `60/minute` |
+| Body size | `MAX_BODY_SIZE=524288` | 1 MB |
+| Secrets | Use a secrets manager, never `.env` in production | `.env` files |
+| Sentry | `SENTRY_DSN=...` | Disabled |
+| Container | `Containerfile` with distroless + nonroot | Included |
+
+### Security Environment Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `CORS_ALLOWED_ORIGINS` | Comma-separated allowed CORS origins | `*` |
+| `TRUSTED_HOSTS` | Comma-separated allowed Host headers | (disabled) |
+| `RATE_LIMIT_DEFAULT` | Rate limit in `<count>/<period>` format | `60/minute` |
+| `MAX_BODY_SIZE` | Max request body in bytes | `1048576` (1 MB) |
+| `SENTRY_DSN` | Sentry Data Source Name | (disabled) |
+| `SENTRY_TRACES_SAMPLE_RATE` | Fraction of transactions to sample | `0.1` |
+| `SENTRY_ENVIRONMENT` | Sentry environment tag | (auto from `--env`) |
 
 ## How It Works
 
@@ -783,7 +1339,7 @@ from the genkit repo are required.
 
 10. **Cloud-ready** — The app reads `PORT` from the environment (default
     8080), making it compatible with Cloud Run, App Engine, and any
-    Docker-based platform.
+    container-based platform.
 
 11. **gRPC server** — A parallel `grpc.aio` server exposes the same flows
     as gRPC RPCs (defined in `protos/genkit_sample.proto`). Each RPC

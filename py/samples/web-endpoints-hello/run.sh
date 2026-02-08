@@ -82,11 +82,17 @@ fi
     open_browser_for_url "http://localhost:8080/docs"
 ) &
 
+# Build watchmedo args. Always watch src/; also watch monorepo core
+# libraries when running inside the genkit repo (enables hot reload on
+# framework/plugin changes). When copied as a standalone template, the
+# ../../packages and ../../plugins dirs won't exist and are skipped.
+WATCH_DIRS=(-d src)
+[[ -d ../../packages ]] && WATCH_DIRS+=(-d ../../packages)
+[[ -d ../../plugins ]]  && WATCH_DIRS+=(-d ../../plugins)
+
 genkit_start_with_browser -- \
     uv tool run --from watchdog watchmedo auto-restart \
-        -d src \
-        -d ../../packages \
-        -d ../../plugins \
+        "${WATCH_DIRS[@]}" \
         -p '*.py;*.prompt;*.json' \
         -R \
         -- uv run python -m src "$@"

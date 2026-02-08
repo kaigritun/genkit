@@ -18,7 +18,7 @@
 # Deploy to Google App Engine (Flex)
 # ===================================
 #
-# Uses the app.yaml in this directory to deploy a custom runtime (Dockerfile)
+# Uses the app.yaml in this directory to deploy a custom runtime (Containerfile)
 # to App Engine Flex. App Engine sets the PORT env var automatically.
 #
 # Prerequisites:
@@ -70,6 +70,15 @@ PROJECT_FLAG=""
 if [[ -n "$PROJECT" ]]; then
   PROJECT_FLAG="--project=${PROJECT}"
 fi
+
+# App Engine Flex expects a file named "Dockerfile". Create a temporary
+# symlink so `gcloud app deploy` finds our Containerfile.
+_CLEANUP_DOCKERFILE=""
+if [[ -f Containerfile && ! -f Dockerfile ]]; then
+  ln -s Containerfile Dockerfile
+  _CLEANUP_DOCKERFILE=true
+fi
+trap 'if [[ "${_CLEANUP_DOCKERFILE}" == "true" ]]; then rm -f Dockerfile; fi' EXIT
 
 echo "🚀 Deploying to App Engine Flex..."
 echo ""

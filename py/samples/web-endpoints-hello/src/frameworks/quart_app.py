@@ -77,7 +77,7 @@ def create_app(ai: Genkit) -> Quart:
     """
     app = Quart(__name__)
 
-    @app.post('/tell-joke')
+    @app.post("/tell-joke")
     async def handle_tell_joke() -> dict:
         r"""Non-streaming joke endpoint.
 
@@ -87,13 +87,13 @@ def create_app(ai: Genkit) -> Quart:
               -H 'Content-Type: application/json' -d '{}'
         """
         body = JokeInput(**(await request.get_json(silent=True) or {}))
-        authorization = request.headers.get('Authorization')
+        authorization = request.headers.get("Authorization")
         result = await tell_joke(
             JokeInput(name=body.name, username=authorization),
         )
         return JokeResponse(joke=result, username=authorization).model_dump()
 
-    @app.post('/tell-joke/stream')
+    @app.post("/tell-joke/stream")
     async def handle_tell_joke_stream() -> Response:
         r"""Streaming joke endpoint using Server-Sent Events (SSE).
 
@@ -104,28 +104,28 @@ def create_app(ai: Genkit) -> Quart:
               -d '{"name": "Python"}'
         """
         body = JokeInput(**(await request.get_json(silent=True) or {}))
-        authorization = request.headers.get('Authorization')
+        authorization = request.headers.get("Authorization")
 
         async def event_generator() -> AsyncGenerator[str, None]:
             stream, response_future = ai.generate_stream(
-                prompt=f'Tell a medium-length joke about {body.name} for user {authorization or "anonymous"}.',
+                prompt=f"Tell a medium-length joke about {body.name} for user {authorization or 'anonymous'}.",
             )
             async for chunk in stream:
-                yield f'data: {json.dumps({"chunk": chunk.text})}\n\n'
+                yield f"data: {json.dumps({'chunk': chunk.text})}\n\n"
             final = await response_future
-            yield f'data: {json.dumps({"done": True, "joke": final.text})}\n\n'
+            yield f"data: {json.dumps({'done': True, 'joke': final.text})}\n\n"
 
         return Response(
             event_generator(),
-            content_type='text/event-stream',
+            content_type="text/event-stream",
             headers={
-                'Cache-Control': 'no-cache',
-                'Connection': 'keep-alive',
-                'X-Accel-Buffering': 'no',
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
             },
         )
 
-    @app.post('/tell-story/stream')
+    @app.post("/tell-story/stream")
     async def handle_tell_story_stream() -> Response:
         r"""Streaming story endpoint using ``flow.stream()``.
 
@@ -140,21 +140,21 @@ def create_app(ai: Genkit) -> Quart:
         async def event_generator() -> AsyncGenerator[str, None]:
             stream, future = tell_story.stream(input=body)
             async for chunk in stream:
-                yield f'data: {json.dumps({"chunk": chunk})}\n\n'
+                yield f"data: {json.dumps({'chunk': chunk})}\n\n"
             final = await future
-            yield f'data: {json.dumps({"done": True, "story": final.response})}\n\n'
+            yield f"data: {json.dumps({'done': True, 'story': final.response})}\n\n"
 
         return Response(
             event_generator(),
-            content_type='text/event-stream',
+            content_type="text/event-stream",
             headers={
-                'Cache-Control': 'no-cache',
-                'Connection': 'keep-alive',
-                'X-Accel-Buffering': 'no',
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
             },
         )
 
-    @app.post('/translate')
+    @app.post("/translate")
     async def handle_translate() -> dict:
         r"""Structured translation endpoint.
 
@@ -168,7 +168,7 @@ def create_app(ai: Genkit) -> Quart:
         result = await translate_text(body)
         return result.model_dump()
 
-    @app.post('/describe-image')
+    @app.post("/describe-image")
     async def handle_describe_image() -> dict:
         r"""Multimodal image description endpoint.
 
@@ -182,7 +182,7 @@ def create_app(ai: Genkit) -> Quart:
         description = await describe_image(body)
         return ImageResponse(description=description, image_url=body.image_url).model_dump()
 
-    @app.post('/generate-character')
+    @app.post("/generate-character")
     async def handle_generate_character() -> dict:
         r"""Structured RPG character generation endpoint.
 
@@ -196,7 +196,7 @@ def create_app(ai: Genkit) -> Quart:
         result = await generate_character(body)
         return result.model_dump()
 
-    @app.post('/chat')
+    @app.post("/chat")
     async def handle_chat() -> dict:
         r"""Chat endpoint with a pirate captain persona.
 
@@ -210,7 +210,7 @@ def create_app(ai: Genkit) -> Quart:
         answer = await pirate_chat(body)
         return ChatResponse(answer=answer).model_dump()
 
-    @app.post('/generate-code')
+    @app.post("/generate-code")
     async def handle_generate_code() -> dict:
         r"""Code generation endpoint.
 
@@ -224,7 +224,7 @@ def create_app(ai: Genkit) -> Quart:
         result = await generate_code(body)
         return result.model_dump()
 
-    @app.post('/review-code')
+    @app.post("/review-code")
     async def handle_review_code() -> dict:
         r"""Code review endpoint using a Dotprompt.
 
@@ -237,9 +237,14 @@ def create_app(ai: Genkit) -> Quart:
         body = CodeReviewInput(**(await request.get_json(silent=True) or {}))
         return await review_code(body)
 
-    @app.get('/health')
+    @app.get("/health")
     async def health() -> dict[str, str]:
-        """Health check endpoint."""
-        return {'status': 'ok'}
+        """Liveness check — returns ok if the process is running."""
+        return {"status": "ok"}
+
+    @app.get("/ready")
+    async def ready() -> dict[str, str]:
+        """Readiness check — returns ok when the app can serve traffic."""
+        return {"status": "ok"}
 
     return app

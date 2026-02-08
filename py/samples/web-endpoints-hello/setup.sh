@@ -8,9 +8,11 @@
 # Installs all development tools needed to run this sample:
 #   - uv (Python package manager)
 #   - just (command runner)
-#   - podman (container runtime for Jaeger)
+#   - podman or docker (container runtime for Jaeger / builds)
 #   - genkit CLI (Genkit Developer UI)
 #   - grpcurl + grpcui (gRPC testing tools)
+#   - shellcheck (shell script linting)
+#   - Python dev/test extras (pip-audit, pip-licenses, pytest, etc.)
 #
 # Supported platforms:
 #   - macOS (Homebrew)
@@ -332,8 +334,15 @@ _install_uv || all_ok=false
 # 2. just — command runner (brew / apt / dnf / official installer)
 _install_just || all_ok=false
 
-# 3. podman — container runtime for Jaeger (brew / apt / dnf)
-_install_sys_package podman podman podman podman || all_ok=false
+# 3. Container runtime for Jaeger — podman preferred, docker also works.
+if _is_installed podman; then
+    echo -e "  ${GREEN}✓${NC} podman ${DIM}($(command -v podman))${NC}"
+elif _is_installed docker; then
+    echo -e "  ${GREEN}✓${NC} docker ${DIM}($(command -v docker)) — using as container runtime${NC}"
+else
+    # Neither found — install podman.
+    _install_sys_package podman podman podman podman || all_ok=false
+fi
 
 # 4. genkit CLI — Developer UI (npm)
 _install_genkit || all_ok=false
@@ -349,11 +358,11 @@ _install_grpcui || true
 
 echo ""
 
-# Install Python dependencies
+# Install Python dependencies (including dev + test extras).
 if ! $CHECK_ONLY; then
     echo -e "${BLUE}Installing Python dependencies...${NC}"
-    uv sync
-    echo -e "  ${GREEN}✓${NC} Python dependencies installed"
+    uv sync --extra dev --extra test
+    echo -e "  ${GREEN}✓${NC} Python dependencies installed (including dev + test extras)"
     echo ""
 fi
 

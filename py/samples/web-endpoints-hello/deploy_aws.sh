@@ -23,7 +23,7 @@
 #
 # Prerequisites (auto-detected and installed interactively):
 #   - AWS CLI v2
-#   - Docker or Podman
+#   - Podman or Docker
 #   - GEMINI_API_KEY set in your environment
 #
 # Usage:
@@ -104,7 +104,7 @@ fi
 # ── Build and push container ──────────────────────────────────────────
 
 echo "🏗️  Building container image..."
-$CONTAINER_CMD build -t "${SERVICE_NAME}" .
+$CONTAINER_CMD build -f Containerfile -t "${SERVICE_NAME}" .
 
 echo "🔑 Authenticating with ECR..."
 aws ecr get-login-password --region "${REGION}" | \

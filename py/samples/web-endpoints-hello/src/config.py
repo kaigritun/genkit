@@ -49,9 +49,9 @@ def _build_env_files(env: str | None) -> tuple[str, ...]:
     extension, so they sort together in file listings, get syntax
     highlighting, and are auto-gitignored by ``**/*.env``.
     """
-    files: list[str] = ['.env']
+    files: list[str] = [".env"]
     if env:
-        files.append(f'.{env}.env')
+        files.append(f".{env}.env")
     return tuple(files)
 
 
@@ -63,23 +63,54 @@ class Settings(BaseSettings):
     """
 
     model_config = SettingsConfigDict(
-        env_file_encoding='utf-8',
-        extra='ignore',
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
-    gemini_api_key: str = ''
+    gemini_api_key: str = ""
     port: int = 8080
     grpc_port: int = 50051
-    server: Literal['granian', 'uvicorn', 'hypercorn'] = 'granian'
-    framework: Literal['fastapi', 'litestar', 'quart'] = 'fastapi'
-    log_level: str = 'info'
+    server: Literal["granian", "uvicorn", "hypercorn"] = "granian"
+    framework: Literal["fastapi", "litestar", "quart"] = "fastapi"
+    log_level: str = "info"
     telemetry_disabled: bool = False
 
     # OpenTelemetry collector config — set via env vars or CLI.
     # OTEL_EXPORTER_OTLP_ENDPOINT takes standard OTel precedence.
-    otel_exporter_otlp_endpoint: str = ''
-    otel_exporter_otlp_protocol: Literal['grpc', 'http/protobuf'] = 'http/protobuf'
-    otel_service_name: str = 'genkit-endpoints-hello'
+    otel_exporter_otlp_endpoint: str = ""
+    otel_exporter_otlp_protocol: Literal["grpc", "http/protobuf"] = "http/protobuf"
+    otel_service_name: str = "genkit-endpoints-hello"
+
+    # Graceful shutdown.
+    shutdown_grace: float = 10.0
+
+    # Logging format: "console" (colored) or "json" (machine-parseable).
+    log_format: str = "console"
+
+    # Response cache for idempotent flows.
+    cache_enabled: bool = True
+    cache_ttl: int = 300
+    cache_max_size: int = 1024
+
+    # Circuit breaker for LLM API calls.
+    cb_enabled: bool = True
+    cb_failure_threshold: int = 5
+    cb_recovery_timeout: float = 30.0
+
+    # Connection tuning.
+    llm_timeout: int = 120_000
+    keep_alive_timeout: int = 75
+
+    # Security settings.
+    cors_allowed_origins: str = "*"
+    trusted_hosts: str = ""
+    rate_limit_default: str = "60/minute"
+    max_body_size: int = 1_048_576
+
+    # Sentry — only active when SENTRY_DSN is set.
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.1
+    sentry_environment: str = ""
 
 
 def make_settings(env: str | None = None) -> Settings:
@@ -100,70 +131,70 @@ def parse_args() -> argparse.Namespace:
         5. Settings defaults   (port=8080, server=granian, framework=fastapi)
     """
     parser = argparse.ArgumentParser(
-        description='Genkit + ASGI demo server (FastAPI, Litestar, or Quart)',
+        description="Genkit + ASGI demo server (FastAPI, Litestar, or Quart)",
     )
     parser.add_argument(
-        '--env',
+        "--env",
         default=None,
-        metavar='ENV',
-        help='Environment name — loads .<ENV>.env on top of .env (e.g. --env staging loads .staging.env)',
+        metavar="ENV",
+        help="Environment name — loads .<ENV>.env on top of .env (e.g. --env staging loads .staging.env)",
     )
     parser.add_argument(
-        '--framework',
-        choices=['fastapi', 'litestar', 'quart'],
+        "--framework",
+        choices=["fastapi", "litestar", "quart"],
         default=None,
-        help='ASGI framework (default from settings: fastapi)',
+        help="ASGI framework (default from settings: fastapi)",
     )
     parser.add_argument(
-        '--server',
-        choices=['granian', 'uvicorn', 'hypercorn'],
+        "--server",
+        choices=["granian", "uvicorn", "hypercorn"],
         default=None,
-        help='ASGI server override (default from settings: granian)',
+        help="ASGI server override (default from settings: granian)",
     )
     parser.add_argument(
-        '--port',
+        "--port",
         type=int,
         default=None,
-        help='Port override (default from settings: $PORT or 8080)',
+        help="Port override (default from settings: $PORT or 8080)",
     )
     parser.add_argument(
-        '--grpc-port',
+        "--grpc-port",
         type=int,
         default=None,
-        help='gRPC server port (default from settings: $GRPC_PORT or 50051)',
+        help="gRPC server port (default from settings: $GRPC_PORT or 50051)",
     )
     parser.add_argument(
-        '--no-grpc',
-        action='store_true',
+        "--no-grpc",
+        action="store_true",
         default=None,
-        help='Disable the gRPC server (only serve REST/ASGI)',
+        help="Disable the gRPC server (only serve REST/ASGI)",
     )
     parser.add_argument(
-        '--no-telemetry',
-        action='store_true',
+        "--no-telemetry",
+        action="store_true",
         default=None,
-        help='Disable all telemetry export (traces, metrics)',
+        help="Disable all telemetry export (traces, metrics)",
     )
     parser.add_argument(
-        '--otel-endpoint',
+        "--otel-endpoint",
         default=None,
-        metavar='URL',
+        metavar="URL",
         help=(
-            'OpenTelemetry collector endpoint '
-            '(e.g. http://localhost:4318 for Jaeger v2). '
-            'Also reads OTEL_EXPORTER_OTLP_ENDPOINT env var.'
+            "OpenTelemetry collector endpoint "
+            "(e.g. http://localhost:4318 for Jaeger v2). "
+            "Also reads OTEL_EXPORTER_OTLP_ENDPOINT env var."
         ),
     )
     parser.add_argument(
-        '--otel-protocol',
-        choices=['grpc', 'http/protobuf'],
+        "--otel-protocol",
+        choices=["grpc", "http/protobuf"],
         default=None,
-        help='OTLP export protocol (default: http/protobuf)',
+        help="OTLP export protocol (default: http/protobuf)",
     )
     parser.add_argument(
-        '--otel-service-name',
+        "--otel-service-name",
         default=None,
-        metavar='NAME',
-        help='Service name for traces (default: genkit-asgi-hello)',
+        metavar="NAME",
+        help="Service name for traces (default: genkit-asgi-hello)",
     )
     return parser.parse_args()

@@ -14,10 +14,19 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Developer-experience logging setup.
+"""Logging setup for development and production.
 
-Configures Rich tracebacks and colored structlog + stdlib logging
-for human-readable console output during development.
+Configures Rich tracebacks and structlog + stdlib logging. Two modes:
+
+- **console** (default) — Colored, human-readable output for local dev.
+- **json** — Machine-parseable JSON lines for production log
+  aggregators (Cloud Logging, ELK, Datadog, etc.).
+
+The format is selected via the ``LOG_FORMAT`` environment variable::
+
+    LOG_FORMAT=json python -m src       # JSON output
+    LOG_FORMAT=console python -m src    # colored console (default)
+    python -m src                       # colored console (default)
 
 Usage::
 
@@ -34,6 +43,15 @@ import structlog
 from rich.traceback import install as _install_rich_traceback
 
 
+def _want_json() -> bool:
+    """Return True when JSON log output is requested.
+
+    Set ``LOG_FORMAT=json`` in production environments (Cloud Run,
+    Kubernetes, etc.) so logs are machine-parseable.
+    """
+    return os.environ.get("LOG_FORMAT", "").lower() == "json"
+
+
 def _want_colors() -> bool:
     """Decide whether to emit ANSI color codes.
 
@@ -44,16 +62,21 @@ def _want_colors() -> bool:
     return ``False`` even though the output ultimately lands in a
     color-capable terminal or the Dev UI.
     """
-    return os.environ.get('NO_COLOR', '') == ''
+    return os.environ.get("NO_COLOR", "") == ""
 
 
 def setup_logging(log_level: int = logging.DEBUG) -> None:
-    """One-stop developer-experience setup.
+    """One-stop logging setup for dev and production.
 
     Installs Rich tracebacks and configures *both* structlog and
-    Python's standard ``logging`` module for pretty, colored console
-    output.  This ensures that log lines from uvicorn, third-party
-    libraries, and Genkit internals all render with the same style.
+    Python's standard ``logging`` module. Output format depends on
+    the ``LOG_FORMAT`` environment variable:
+
+    - ``LOG_FORMAT=json`` — JSON lines (one object per log event)
+      suitable for Cloud Logging, ELK, Datadog, etc. Each line
+      includes ``timestamp``, ``level``, ``logger``, ``event``, and
+      any bound context (e.g. ``request_id``).
+    - ``LOG_FORMAT=console`` or unset — colored human-readable output.
 
     Call this once at startup before any logging calls.
 
@@ -61,7 +84,10 @@ def setup_logging(log_level: int = logging.DEBUG) -> None:
         log_level: Minimum log level to display.  Defaults to
             ``logging.DEBUG``.
     """
-    _install_rich_traceback(show_locals=True, width=120, extra_lines=3)
+    use_json = _want_json()
+
+    if not use_json:
+        _install_rich_traceback(show_locals=True, width=120, extra_lines=3)
 
     shared_processors: list[structlog.types.Processor] = [
         structlog.contextvars.merge_contextvars,
@@ -69,7 +95,7 @@ def setup_logging(log_level: int = logging.DEBUG) -> None:
         structlog.stdlib.add_logger_name,
         structlog.processors.StackInfoRenderer(),
         structlog.dev.set_exc_info,
-        structlog.processors.TimeStamper(fmt='iso'),
+        structlog.processors.TimeStamper(fmt="iso"),
     ]
 
     structlog.configure(
@@ -83,11 +109,16 @@ def setup_logging(log_level: int = logging.DEBUG) -> None:
         cache_logger_on_first_use=True,
     )
 
+    if use_json:
+        renderer: structlog.types.Processor = structlog.processors.JSONRenderer()
+    else:
+        renderer = structlog.dev.ConsoleRenderer(colors=_want_colors())
+
     formatter = structlog.stdlib.ProcessorFormatter(
         foreign_pre_chain=shared_processors,
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-            structlog.dev.ConsoleRenderer(colors=_want_colors()),
+            renderer,
         ],
     )
 

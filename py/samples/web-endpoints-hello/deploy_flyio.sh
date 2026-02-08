@@ -18,7 +18,7 @@
 # Deploy to Fly.io
 # =================
 #
-# Deploys the Genkit FastAPI app to Fly.io using the existing Dockerfile.
+# Deploys the Genkit endpoints app to Fly.io using the Containerfile.
 # Fly.io provides global edge deployment with auto-scaling.
 #
 # Prerequisites:
@@ -82,7 +82,7 @@ app = "${APP_NAME}"
 primary_region = "${REGION}"
 
 [build]
-  dockerfile = "Dockerfile"
+  dockerfile = "Containerfile"
 
 [env]
   PORT = "8080"

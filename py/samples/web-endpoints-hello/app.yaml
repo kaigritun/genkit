@@ -22,7 +22,7 @@
 # Set the API key as an environment variable in the GCP console
 # or via: gcloud app deploy --set-env-vars GEMINI_API_KEY=<key>
 #
-# App Engine Flex uses the Dockerfile in this directory to build the app.
+# App Engine Flex uses the Containerfile in this directory to build the app.
 # The PORT environment variable is automatically set by App Engine.
 
 runtime: custom

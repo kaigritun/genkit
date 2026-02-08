@@ -5,10 +5,12 @@
 # Jaeger v2 local development helper
 # ====================================
 #
-# Manages a Jaeger v2 all-in-one container via podman for local
-# trace visualization. Jaeger v2 natively accepts OTLP (no agent needed).
+# Manages a Jaeger v2 all-in-one container via podman (preferred) or
+# docker (fallback) for local trace visualization. Jaeger v2 natively
+# accepts OTLP (no agent needed).
 #
-# Auto-installs podman if missing (macOS: brew, Linux: package manager).
+# Auto-installs podman if neither podman nor docker is found
+# (macOS: brew, Linux: package manager).
 # Auto-initializes and starts the podman machine on macOS.
 #
 # Usage:
@@ -42,8 +44,23 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
+# ── Container runtime detection ─────────────────────────────────────
+# Prefer podman; fall back to docker.
+
+CONTAINER_CMD=""
+
+_detect_container_cmd() {
+    if command -v podman &>/dev/null; then
+        CONTAINER_CMD="podman"
+    elif command -v docker &>/dev/null; then
+        CONTAINER_CMD="docker"
+    fi
+}
+
+_detect_container_cmd
+
 _install_podman() {
-    echo -e "${YELLOW}podman is not installed. Installing...${NC}"
+    echo -e "${YELLOW}Neither podman nor docker found. Installing podman...${NC}"
 
     if [[ "$(uname -s)" == "Darwin" ]]; then
         if command -v brew &>/dev/null; then
@@ -52,6 +69,7 @@ _install_podman() {
             echo -e "${RED}Error: Homebrew is required to install podman on macOS.${NC}"
             echo "Install Homebrew: https://brew.sh"
             echo "Then run: brew install podman"
+            echo "Or install Docker Desktop: https://www.docker.com/products/docker-desktop"
             exit 1
         fi
     elif [[ "$(uname -s)" == "Linux" ]]; then
@@ -64,26 +82,29 @@ _install_podman() {
         else
             echo -e "${RED}Error: Could not detect package manager.${NC}"
             echo "Install podman manually: https://podman.io/docs/installation"
+            echo "Or install docker: https://docs.docker.com/engine/install/"
             exit 1
         fi
     else
-        echo -e "${RED}Error: Unsupported OS. Install podman manually.${NC}"
+        echo -e "${RED}Error: Unsupported OS. Install podman or docker manually.${NC}"
         echo "See: https://podman.io/docs/installation"
         exit 1
     fi
 
     echo -e "${GREEN}podman installed successfully.${NC}"
+    CONTAINER_CMD="podman"
 }
 
-_ensure_podman() {
-    # Install podman if missing.
-    if ! command -v podman &>/dev/null; then
+_ensure_container_runtime() {
+    # Install podman if neither runtime is available.
+    if [[ -z "$CONTAINER_CMD" ]]; then
         _install_podman
     fi
 
     # On macOS, podman runs containers in a Linux VM (the "machine").
-    # Initialize and start it if needed.
-    if [[ "$(uname -s)" == "Darwin" ]]; then
+    # Initialize and start it if needed. Docker Desktop handles this
+    # transparently, so we only need this for podman.
+    if [[ "$CONTAINER_CMD" == "podman" && "$(uname -s)" == "Darwin" ]]; then
         if ! podman machine inspect &>/dev/null 2>&1; then
             echo -e "${YELLOW}Initializing podman machine...${NC}"
             podman machine init --cpus 2 --memory 2048 --disk-size 20
@@ -98,26 +119,26 @@ _ensure_podman() {
 }
 
 _is_running() {
-    podman container inspect "$CONTAINER_NAME" &>/dev/null 2>&1
+    $CONTAINER_CMD container inspect "$CONTAINER_NAME" &>/dev/null 2>&1
 }
 
 cmd_start() {
-    _ensure_podman
+    _ensure_container_runtime
 
     if _is_running; then
-        echo -e "${GREEN}Jaeger is already running.${NC}"
+        echo -e "${GREEN}Jaeger is already running (via ${CONTAINER_CMD}).${NC}"
         echo -e "  UI:        ${BLUE}http://localhost:${JAEGER_UI_PORT}${NC}"
         echo -e "  OTLP HTTP: ${BLUE}http://localhost:${OTLP_HTTP_PORT}${NC}"
         echo -e "  OTLP gRPC: ${BLUE}http://localhost:${OTLP_GRPC_PORT}${NC}"
         return 0
     fi
 
-    echo -e "${BLUE}Pulling Jaeger v2 image...${NC}"
-    podman pull "$JAEGER_IMAGE" 2>/dev/null || true
+    echo -e "${BLUE}Pulling Jaeger v2 image (via ${CONTAINER_CMD})...${NC}"
+    $CONTAINER_CMD pull "$JAEGER_IMAGE" 2>/dev/null || true
 
     echo -e "${BLUE}Starting Jaeger v2 (all-in-one)...${NC}"
 
-    podman run -d \
+    $CONTAINER_CMD run -d \
         --name "$CONTAINER_NAME" \
         --replace \
         -p "${OTLP_GRPC_PORT}:4317" \
@@ -150,9 +171,9 @@ cmd_start() {
 
 cmd_stop() {
     if _is_running; then
-        echo -e "${YELLOW}Stopping Jaeger...${NC}"
-        podman stop "$CONTAINER_NAME" >/dev/null 2>&1 || true
-        podman rm "$CONTAINER_NAME" >/dev/null 2>&1 || true
+        echo -e "${YELLOW}Stopping Jaeger (via ${CONTAINER_CMD})...${NC}"
+        $CONTAINER_CMD stop "$CONTAINER_NAME" >/dev/null 2>&1 || true
+        $CONTAINER_CMD rm "$CONTAINER_NAME" >/dev/null 2>&1 || true
         echo -e "${GREEN}Jaeger stopped.${NC}"
     else
         echo "Jaeger is not running."
@@ -161,10 +182,10 @@ cmd_stop() {
 
 cmd_status() {
     if _is_running; then
-        echo -e "${GREEN}Jaeger is running.${NC}"
+        echo -e "${GREEN}Jaeger is running (via ${CONTAINER_CMD}).${NC}"
         echo -e "  UI:        ${BLUE}http://localhost:${JAEGER_UI_PORT}${NC}"
         echo -e "  OTLP HTTP: ${BLUE}http://localhost:${OTLP_HTTP_PORT}${NC}"
-        podman container inspect "$CONTAINER_NAME" --format '  Container: {{.Id}}  Started: {{.State.StartedAt}}'
+        $CONTAINER_CMD container inspect "$CONTAINER_NAME" --format '  Container: {{.Id}}  Started: {{.State.StartedAt}}'
     else
         echo -e "${YELLOW}Jaeger is not running.${NC}"
         echo "Start with: $0 start"
@@ -173,7 +194,7 @@ cmd_status() {
 
 cmd_logs() {
     if _is_running; then
-        podman logs -f "$CONTAINER_NAME"
+        $CONTAINER_CMD logs -f "$CONTAINER_NAME"
     else
         echo "Jaeger is not running."
     fi
@@ -213,7 +234,7 @@ case "${1:-}" in
         echo "Usage: $0 {start|stop|status|logs|open|restart}"
         echo ""
         echo "Manage a local Jaeger v2 container for trace visualization."
-        echo "Auto-installs podman if not found."
+        echo "Uses podman (preferred) or docker (fallback)."
         exit 1
         ;;
 esac

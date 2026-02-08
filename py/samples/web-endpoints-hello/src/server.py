@@ -17,12 +17,24 @@
 """ASGI server helpers — granian, uvicorn, and hypercorn.
 
 All three servers accept any ASGI application (FastAPI, Litestar, Quart, etc.)
-and serve it on the configured port.
+and serve it on the configured port with production-tuned defaults.
 
 Two servers run concurrently at startup:
 
 1. An ASGI server (granian, uvicorn, or hypercorn) serves the app on ``$PORT``.
 2. ``ai.run_main()`` starts the Genkit reflection server on ``:4000`` (dev only).
+
+For multi-worker production deployments, use ``gunicorn`` with
+``UvicornWorker`` (see ``gunicorn.conf.py`` and ``src/asgi.py``).
+The embedded servers here are single-process — each function runs
+the server as an ``asyncio`` task inside ``ai.run_main()``.
+
+Keep-alive tuning:
+
+    Server keep-alive must exceed the load balancer idle timeout
+    (typically 60s for Cloud Run, ALB, Azure Front Door). We default
+    to 75s. If the server closes a connection before the LB does,
+    clients see sporadic 502 errors.
 """
 
 from collections.abc import Callable
@@ -30,30 +42,44 @@ from typing import Any
 
 import uvicorn
 
+from .connection import KEEP_ALIVE_TIMEOUT
+
 # ASGI application type — frameworks return callables matching the ASGI spec.
 # Using Callable[..., Any] since FastAPI, Litestar, and Quart all satisfy this.
 ASGIApp = Callable[..., Any]  # noqa: ANN401 - ASGI apps are callables with complex signatures
 
 
-async def serve_uvicorn(app: ASGIApp, port: int, log_level: str) -> None:
+async def serve_uvicorn(
+    app: ASGIApp,
+    port: int,
+    log_level: str,
+    timeout_keep_alive: int = KEEP_ALIVE_TIMEOUT,
+) -> None:
     """Start the ASGI app via uvicorn.
 
     Args:
         app: Any ASGI-compatible application.
         port: TCP port to bind.
         log_level: Logging level (e.g. ``"info"``, ``"debug"``).
+        timeout_keep_alive: Keep-alive timeout in seconds (default: 75).
     """
     config = uvicorn.Config(
         app,
-        host='0.0.0.0',  # noqa: S104 - bind to all interfaces for container/dev use
+        host="0.0.0.0",  # noqa: S104 - bind to all interfaces for container/dev use
         port=port,
         log_level=log_level,
+        timeout_keep_alive=timeout_keep_alive,
     )
     server = uvicorn.Server(config)
     await server.serve()
 
 
-async def serve_granian(app: ASGIApp, port: int, log_level: str) -> None:
+async def serve_granian(
+    app: ASGIApp,
+    port: int,
+    log_level: str,
+    timeout_keep_alive: int = KEEP_ALIVE_TIMEOUT,
+) -> None:
     """Start the ASGI app via granian's embedded async server.
 
     Granian is a Rust-powered ASGI server that provides high throughput
@@ -65,27 +91,35 @@ async def serve_granian(app: ASGIApp, port: int, log_level: str) -> None:
         port: TCP port to bind.
         log_level: Logging level (unused by granian embed, kept for API
             symmetry).
+        timeout_keep_alive: Keep-alive timeout in seconds (default: 75).
     """
     try:
         from granian.constants import Interfaces  # noqa: PLC0415
         from granian.server.embed import Server  # noqa: PLC0415
     except ImportError as err:
         raise SystemExit(
-            'granian is not installed. Install it with:\n'
-            '  pip install granian\n'
+            "granian is not installed. Install it with:\n"
+            "  pip install granian\n"
             'Or add "granian>=1.0.0" to your pyproject.toml dependencies.'
         ) from err
 
     server = Server(
         app,
-        address='0.0.0.0',  # noqa: S104 - bind to all interfaces for container/dev use
+        address="0.0.0.0",  # noqa: S104 - bind to all interfaces for container/dev use
         port=port,
         interface=Interfaces.ASGI,
+        http1_keep_alive=True,  # ty: ignore[unknown-argument]  # type: ignore[reportCallIssue]
+        http1_keep_alive_timeout=timeout_keep_alive,  # ty: ignore[unknown-argument]  # type: ignore[reportCallIssue]
     )
     await server.serve()
 
 
-async def serve_hypercorn(app: ASGIApp, port: int, log_level: str) -> None:
+async def serve_hypercorn(
+    app: ASGIApp,
+    port: int,
+    log_level: str,
+    timeout_keep_alive: int = KEEP_ALIVE_TIMEOUT,
+) -> None:
     """Start the ASGI app via Hypercorn.
 
     Hypercorn supports HTTP/2 and is written by the same author as Quart,
@@ -96,18 +130,20 @@ async def serve_hypercorn(app: ASGIApp, port: int, log_level: str) -> None:
         app: Any ASGI-compatible application.
         port: TCP port to bind.
         log_level: Logging level (e.g. ``"info"``, ``"debug"``).
+        timeout_keep_alive: Keep-alive timeout in seconds (default: 75).
     """
     try:
         from hypercorn.asyncio import serve  # noqa: PLC0415
         from hypercorn.config import Config  # noqa: PLC0415
     except ImportError as err:
         raise SystemExit(
-            'hypercorn is not installed. Install it with:\n'
-            '  pip install hypercorn\n'
+            "hypercorn is not installed. Install it with:\n"
+            "  pip install hypercorn\n"
             'Or add "hypercorn>=0.17.0" to your pyproject.toml dependencies.'
         ) from err
 
     config = Config()
-    config.bind = [f'0.0.0.0:{port}']  # noqa: S104 - bind to all interfaces for container/dev use
+    config.bind = [f"0.0.0.0:{port}"]  # noqa: S104 - bind to all interfaces for container/dev use
     config.loglevel = log_level.upper()
-    await serve(app, config)  # type: ignore[arg-type]
+    config.keep_alive_timeout = timeout_keep_alive
+    await serve(app, config)

@@ -22,9 +22,21 @@ sent to the model as part of the generation request.
 
 Flows are the orchestration layer — they call models, tools, and
 sub-flows, and their execution is fully traced in the Genkit DevUI.
+
+Resilience:
+
+- **Caching** — Idempotent flows (translate, describe-image,
+  generate-character, generate-code, review-code) use the shared
+  ``FlowCache`` to avoid redundant LLM calls for identical inputs.
+- **Circuit breaker** — All ``ai.generate()`` calls route through the
+  shared ``CircuitBreaker`` so that a degraded LLM API fails fast
+  instead of blocking all workers.
+
+Both are optional — when running outside ``main()`` (e.g. in tests),
+the resilience singletons are ``None`` and flows call the LLM directly.
 """
 
-from datetime import datetime, timezone
+import structlog
 
 from genkit.blocks.interfaces import Output
 from genkit.core.action import ActionRunContext
@@ -44,6 +56,9 @@ from .schemas import (
     TranslateInput,
     TranslationResult,
 )
+from .util.date import utc_now_str
+
+logger = structlog.get_logger(__name__)
 
 
 @ai.tool()
@@ -56,7 +71,32 @@ def get_current_time() -> str:
     This is a sync tool (no async needed) since ``datetime.now()``
     is non-blocking.  Genkit supports both sync and async tools.
     """
-    return datetime.now(tz=timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+    return utc_now_str()
+
+
+async def _generate_with_breaker(**kwargs: object) -> object:
+    """Call ``ai.generate()`` through the circuit breaker if available.
+
+    Falls back to a direct call when the breaker is not initialized
+    (e.g. during unit tests or when ``main()`` hasn't run).
+    """
+    from . import resilience  # noqa: PLC0415
+
+    if resilience.llm_breaker is not None:
+        return await resilience.llm_breaker.call(lambda: ai.generate(**kwargs))  # type: ignore[arg-type]
+    return await ai.generate(**kwargs)  # ty: ignore[no-matching-overload] - **kwargs unpacking confuses overload resolution  # type: ignore[reportArgumentType, reportCallIssue]
+
+
+async def _cached_call(flow_name: str, input_data: object, call: object) -> object:
+    """Run ``call`` through the response cache if available.
+
+    Falls back to a direct call when the cache is not initialized.
+    """
+    from . import resilience  # noqa: PLC0415
+
+    if resilience.flow_cache is not None:
+        return await resilience.flow_cache.get_or_call(flow_name, input_data, call)  # type: ignore[arg-type]
+    return await call()  # type: ignore[operator]
 
 
 @ai.flow()
@@ -65,12 +105,14 @@ async def tell_joke(input: JokeInput) -> str:
 
     The ``username`` field in the input allows personalization when
     called from a FastAPI route that forwards the Authorization header.
+
+    Not cached — jokes should feel fresh on every call.
     """
-    username = input.username or 'anonymous'
-    response = await ai.generate(
-        prompt=f'Tell a medium-length joke about {input.name} for user {username}.',
+    username = input.username or "anonymous"
+    response = await _generate_with_breaker(
+        prompt=f"Tell a medium-length joke about {input.name} for user {username}.",
     )
-    return response.text
+    return response.text  # type: ignore[union-attr]
 
 
 @ai.flow()
@@ -88,25 +130,28 @@ async def translate_text(
        can note *when* the translation was produced.
     3. **Traced steps** — ``ai.run()`` wraps a pre-processing step as a
        discrete sub-span visible in the Genkit DevUI traces.
-    """
-    # ai.run() creates a traced sub-span visible in the Genkit DevUI,
-    # useful for breaking complex flows into auditable chunks.
-    sanitized_text = await ai.run(
-        'sanitize-input',
-        input.text,
-        lambda text: text.strip()[:2000],
-    )
 
-    response = await ai.generate(
-        prompt=(
-            f'Translate the following text to {input.target_language}. '
-            f'Use the get_current_time tool to note when the translation was done.\n\n'
-            f'Text: {sanitized_text}'
-        ),
-        tools=['get_current_time'],
-        output=Output(schema=TranslationResult),
-    )
-    return response.output
+    Cached — identical text + target language returns the same translation.
+    """
+
+    async def _call() -> TranslationResult:
+        sanitized_text = await ai.run(
+            "sanitize-input",
+            input.text,
+            lambda text: text.strip()[:2000],
+        )
+        response = await _generate_with_breaker(
+            prompt=(
+                f"Translate the following text to {input.target_language}. "
+                f"Use the get_current_time tool to note when the translation was done.\n\n"
+                f"Text: {sanitized_text}"
+            ),
+            tools=["get_current_time"],
+            output=Output(schema=TranslationResult),
+        )
+        return response.output  # type: ignore[union-attr]
+
+    return await _cached_call("translate_text", input, _call)  # type: ignore[return-value]
 
 
 @ai.flow()
@@ -115,19 +160,25 @@ async def describe_image(input: ImageInput) -> str:
 
     Sends both a text prompt and an image URL to Gemini in a single
     message, demonstrating multimodal input via ``MediaPart``.
+
+    Cached — identical image URLs return the same description.
     """
-    response = await ai.generate(
-        messages=[
-            Message(
-                role=Role.USER,
-                content=[
-                    Part(root=TextPart(text='Describe this image in detail.')),
-                    Part(root=MediaPart(media=Media(url=input.image_url, content_type='image/jpeg'))),
-                ],
-            )
-        ],
-    )
-    return response.text
+
+    async def _call() -> str:
+        response = await _generate_with_breaker(
+            messages=[
+                Message(
+                    role=Role.USER,
+                    content=[
+                        Part(root=TextPart(text="Describe this image in detail.")),
+                        Part(root=MediaPart(media=Media(url=input.image_url, content_type="image/jpeg"))),
+                    ],
+                )
+            ],
+        )
+        return response.text  # type: ignore[union-attr]
+
+    return await _cached_call("describe_image", input, _call)  # type: ignore[return-value]
 
 
 @ai.flow()
@@ -137,12 +188,18 @@ async def generate_character(input: CharacterInput) -> RpgCharacter:
     Uses ``Output(schema=RpgCharacter)`` to get the model to return
     a fully-typed Pydantic object with name, backstory, abilities,
     and skill stats — no manual JSON parsing needed.
+
+    Cached — identical character names return the same character.
     """
-    result = await ai.generate(
-        prompt=f'Generate a creative RPG character named {input.name}. Output ONLY the JSON object.',
-        output=Output(schema=RpgCharacter),
-    )
-    return result.output
+
+    async def _call() -> RpgCharacter:
+        result = await _generate_with_breaker(
+            prompt=f"Generate a creative RPG character named {input.name}. Output ONLY the JSON object.",
+            output=Output(schema=RpgCharacter),
+        )
+        return result.output  # type: ignore[union-attr]
+
+    return await _cached_call("generate_character", input, _call)  # type: ignore[return-value]
 
 
 @ai.flow()
@@ -152,15 +209,17 @@ async def pirate_chat(input: ChatInput) -> str:
     The ``system=`` parameter sets the model's persona before
     generation. This is how you control tone, style, and behavior
     without modifying the user's prompt.
+
+    Not cached — chat should feel conversational.
     """
-    response = await ai.generate(
+    response = await _generate_with_breaker(
         prompt=input.question,
         system=(
-            'You are a pirate captain from the 18th century. '
-            'Always respond in character, using pirate slang and nautical terminology.'
+            "You are a pirate captain from the 18th century. "
+            "Always respond in character, using pirate slang and nautical terminology."
         ),
     )
-    return response.text
+    return response.text  # type: ignore[union-attr]
 
 
 @ai.flow()
@@ -174,13 +233,11 @@ async def tell_story(
     this flow via ``tell_story.stream()`` and receive chunks through
     Genkit's action streaming infrastructure.
 
-    This is different from ``ai.generate_stream()`` (used in
-    ``/tell-joke/stream``). Here, the *flow itself* is the streaming
-    source — chunks are emitted via ``ctx.send_chunk()`` and consumed
-    via ``flow.stream()``.
+    Not cached — streaming flows are not cacheable.
+    Circuit breaker is not applied to streaming (generate_stream).
     """
     stream, result = ai.generate_stream(
-        prompt=f'Write a short story (3-4 paragraphs) about {input.topic}.',
+        prompt=f"Write a short story (3-4 paragraphs) about {input.topic}.",
     )
     async for chunk in stream:
         if ctx is not None:
@@ -194,20 +251,26 @@ async def generate_code(input: CodeInput) -> CodeOutput:
 
     Uses structured output to return the code, language, explanation,
     and a suggested filename — all enforced by a Pydantic schema.
+
+    Cached — identical descriptions + language return the same code.
     """
-    result = await ai.generate(
-        prompt=(
-            f'Generate {input.language} code for: {input.description}\n\n'
-            'Requirements:\n'
-            '- Write clean, idiomatic, production-quality code\n'
-            '- Include docstrings/comments where helpful\n'
-            '- Follow language conventions and best practices\n'
-            '- Suggest an appropriate filename\n'
-            '- Explain what the code does briefly'
-        ),
-        output=Output(schema=CodeOutput),
-    )
-    return result.output
+
+    async def _call() -> CodeOutput:
+        result = await _generate_with_breaker(
+            prompt=(
+                f"Generate {input.language} code for: {input.description}\n\n"
+                "Requirements:\n"
+                "- Write clean, idiomatic, production-quality code\n"
+                "- Include docstrings/comments where helpful\n"
+                "- Follow language conventions and best practices\n"
+                "- Suggest an appropriate filename\n"
+                "- Explain what the code does briefly"
+            ),
+            output=Output(schema=CodeOutput),
+        )
+        return result.output  # type: ignore[union-attr]
+
+    return await _cached_call("generate_code", input, _call)  # type: ignore[return-value]
 
 
 @ai.flow()
@@ -220,9 +283,15 @@ async def review_code(input: CodeReviewInput) -> dict:
     3. The prompt template, model config, and output schema are all
        defined in the .prompt file — not in Python code
     4. Calling the prompt executes it and returns structured output
+
+    Cached — identical code + language returns the same review.
     """
-    code_review_prompt = ai.prompt('code_review')
-    response = await code_review_prompt(
-        input={'code': input.code, 'language': input.language or ''},
-    )
-    return response.output
+
+    async def _call() -> dict:
+        code_review_prompt = ai.prompt("code_review")
+        response = await code_review_prompt(
+            input={"code": input.code, "language": input.language or ""},
+        )
+        return response.output
+
+    return await _cached_call("review_code", input, _call)  # type: ignore[return-value]

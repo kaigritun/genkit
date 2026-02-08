@@ -41,6 +41,7 @@ dependencies = [
   "quart>=0.19.0",
   "pydantic-settings>=2.0.0",
   "structlog>=24.0.0",
+  "gunicorn>=22.0.0",
   "uvicorn[standard]>=0.34.0",
   "genkit",
   "genkit-plugin-google-genai",
@@ -66,9 +67,24 @@ version = "0.1.0"
 [project.optional-dependencies]
 aws = ["genkit-plugin-amazon-bedrock"]
 azure = ["genkit-plugin-microsoft-foundry"]
-dev = ["watchdog>=6.0.0"]
+dev = [
+  "watchdog>=6.0.0",
+  "pip-licenses>=5.0.0",
+  "pip-audit>=2.7.0",
+  "ruff>=0.11.0",
+  "ty>=0.0.1",
+  "pyrefly>=0.15.0",
+  "pyright>=1.1.392",
+]
+docs = [
+  "mkdocs-material>=9.6.0",
+  "mkdocs-awesome-pages-plugin>=2.9.0",
+  "mkdocs-mermaid2-plugin>=1.1.0",
+  "mkdocstrings[python]>=0.27.0",
+]
 gcp = ["genkit-plugin-google-cloud"]
 observability = ["genkit-plugin-observability"]
+sentry = ["sentry-sdk[fastapi,litestar,quart,grpc]>=2.0.0"]
 test = [
   "httpx>=0.27.0",
   "pytest>=8.0.0",
@@ -90,9 +106,8 @@ asyncio_mode = "strict"
 python_files = ["*_test.py"]
 pythonpath   = ["."]
 
-# ── Ruff (linting + formatting) ──────────────────────────────────────
-
 [tool.ruff]
+exclude        = ["src/generated"]
 indent-width   = 4
 line-length    = 120
 preview        = true
@@ -101,12 +116,6 @@ unsafe-fixes   = true
 
 [tool.ruff.lint]
 fixable = ["ALL"]
-ignore = [
-  "S101", # assert used - we use assert for type narrowing and tests
-  "S105", # hardcoded password string - false positives in tests
-  "S106", # hardcoded password func arg - false positives in tests
-  "S311", # random not for security - we don't use random for crypto
-]
 select = [
   "E",     # pycodestyle (errors)
   "W",     # pycodestyle (warnings)
@@ -124,11 +133,6 @@ select = [
   "ASYNC", # flake8-async (async best practices)
   "T20",   # flake8-print (no print statements)
 ]
-
-[tool.ruff.lint.per-file-ignores]
-# Sample code uses blocking I/O for simplicity and print for output
-"src/**/*.py"   = ["ASYNC"]
-"tests/**/*.py" = ["D", "ANN"]
 
 [tool.ruff.lint.isort]
 combine-as-imports = true
@@ -151,31 +155,36 @@ docstring-code-line-length = 120
 indent-style               = "space"
 line-ending                = "lf"
 
-# ── ty (Astral's type checker) ────────────────────────────────────────
+[tool.ty.src]
+# Exclude auto-generated protobuf/gRPC stubs from type checking.
+exclude = ["src/generated"]
+
+[tool.ty.rules]
+# type: ignore comments are required for pyright compatibility; ty uses its
+# own ty: ignore syntax. Suppressing this single cross-tool compatibility
+# warning avoids a circular-suppression loop (ty flags type: ignore as unused,
+# then flags its own ty: ignore[unused-type-ignore-comment] as unused too).
+unused-type-ignore-comment = "ignore"
 
 [tool.ty.environment]
 root = ["."]
-
-# ── Pyright (Microsoft's type checker) ────────────────────────────────
 
 [tool.pyright]
 exclude = [
   "**/__pycache__",
   ".git",
-  ".mypy_cache",
   ".pytest_cache",
   ".ruff_cache",
   "build",
   "dist",
+  "src/generated",
 ]
 pythonVersion          = "3.10"
 reportMissingImports   = true
 reportMissingTypeStubs = false
-typeCheckingMode       = "basic"
+typeCheckingMode       = "standard"
 venv                   = ".venv"
 venvPath               = "."
-
-# ── Pyrefly (Meta's type checker) ─────────────────────────────────────
 
 [tool.pyrefly]
 project_includes = [
@@ -187,6 +196,7 @@ project_excludes = [
   ".venv",
   "build",
   "dist",
+  "src/generated",
 ]
 search-path    = ["."]
 python_version = "3.10"

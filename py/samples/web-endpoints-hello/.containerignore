@@ -13,11 +13,13 @@ build/
 .ruff_cache/
 .pytest_cache/
 
-# Deployment scripts and configs (not needed in the container).
+# Deployment scripts and configs (not needed in the container image).
 deploy_*.sh
 test_endpoints.sh
+test_grpc_endpoints.sh
 fly.toml
 app.yaml
 justfile
 README.md
+GEMINI.md
 LICENSE

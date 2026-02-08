@@ -42,7 +42,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor  # noqa: E402, PL
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter  # noqa: E402, PLC0415
 
 otel_exporter = InMemorySpanExporter()
-_resource = Resource(attributes={SERVICE_NAME: 'test-service'})
+_resource = Resource(attributes={SERVICE_NAME: "test-service"})
 _provider = TracerProvider(resource=_resource)
 _provider.add_span_processor(SimpleSpanProcessor(otel_exporter))
 trace.set_tracer_provider(_provider)

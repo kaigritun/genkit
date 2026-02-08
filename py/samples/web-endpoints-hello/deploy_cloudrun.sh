@@ -84,6 +84,19 @@ fi
 echo "🚀 Deploying ${SERVICE_NAME} to Cloud Run (${REGION})..."
 echo ""
 
+# Cloud Build expects "Dockerfile" and ".dockerignore". Create temporary
+# symlinks so `gcloud run deploy --source .` finds our Containerfile.
+_CLEANUP_SYMLINKS=""
+if [[ -f Containerfile && ! -f Dockerfile ]]; then
+  ln -s Containerfile Dockerfile
+  _CLEANUP_SYMLINKS=true
+fi
+if [[ -f .containerignore && ! -f .dockerignore ]]; then
+  ln -s .containerignore .dockerignore
+  _CLEANUP_SYMLINKS=true
+fi
+trap 'if [[ "${_CLEANUP_SYMLINKS}" == "true" ]]; then rm -f Dockerfile .dockerignore; fi' EXIT
+
 # Deploy from source — Cloud Build creates the container image.
 # shellcheck disable=SC2086
 gcloud run deploy "${SERVICE_NAME}" \

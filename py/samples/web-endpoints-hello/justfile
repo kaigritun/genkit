@@ -35,10 +35,8 @@ JAEGER_OTLP_PORT := "4318"
 default:
     @just --list
 
-# ── Development ───────────────────────────────────────────────────────
-
 # Start dev server (auto-starts Jaeger for tracing).
-# jaeger.sh handles podman install + machine init if needed.
+# jaeger.sh handles podman/docker install + machine init if needed.
 dev *ARGS:
     #!/usr/bin/env bash
     ./scripts/jaeger.sh start || echo "→ Jaeger skipped (continuing without tracing)"
@@ -51,6 +49,11 @@ dev-litestar *ARGS:
 # Start with Quart and hot reload.
 dev-quart *ARGS:
     just dev --framework quart {{ARGS}}
+
+# Start production multi-worker server via gunicorn (REST only).
+# Run the gRPC server separately if needed.
+prod *ARGS:
+    uv run gunicorn -c gunicorn.conf.py 'src.asgi:create_app()' {{ARGS}}
 
 # Stop all services (app, gRPC, Genkit DevUI, Jaeger).
 stop:
@@ -69,8 +72,6 @@ stop:
         ./scripts/jaeger.sh stop 2>/dev/null || true
     fi
     echo "All services stopped."
-
-# ── Testing ───────────────────────────────────────────────────────────
 
 # Run pytest (unit + telemetry tests).
 test *ARGS:
@@ -93,8 +94,6 @@ test-all BASE_URL="http://localhost:8080" GRPC_ADDR="localhost:{{GRPC_PORT}}":
     echo "═══ gRPC endpoint tests ═══"
     GRPC_ADDR={{GRPC_ADDR}} ./test_grpc_endpoints.sh
 
-# ── gRPC ──────────────────────────────────────────────────────────────
-
 # Regenerate Python gRPC stubs from protos/genkit_sample.proto.
 proto:
     ./scripts/generate_proto.sh
@@ -110,17 +109,21 @@ grpc-list GRPC_ADDR="localhost:{{GRPC_PORT}}":
     @echo ""
     grpcurl -plaintext {{GRPC_ADDR}} describe genkit.sample.v1.GenkitService
 
-# ── Container ─────────────────────────────────────────────────────────
-
-# Build the container image (podman preferred).
+# Build the container image (podman preferred, docker fallback).
 build TAG="genkit-endpoints":
-    podman build -t {{TAG}} .
+    #!/usr/bin/env bash
+    if command -v podman &>/dev/null; then cmd=podman
+    elif command -v docker &>/dev/null; then cmd=docker
+    else echo "Error: podman or docker is required" >&2; exit 1; fi
+    $cmd build -f Containerfile -t {{TAG}} .
 
-# Run the container locally.
+# Run the container locally (podman preferred, docker fallback).
 run-container TAG="genkit-endpoints":
-    podman run -p 8080:8080 -p 50051:50051 -e GEMINI_API_KEY="${GEMINI_API_KEY}" {{TAG}}
-
-# ── Deploy ────────────────────────────────────────────────────────────
+    #!/usr/bin/env bash
+    if command -v podman &>/dev/null; then cmd=podman
+    elif command -v docker &>/dev/null; then cmd=docker
+    else echo "Error: podman or docker is required" >&2; exit 1; fi
+    $cmd run -p 8080:8080 -p 50051:50051 -e GEMINI_API_KEY="${GEMINI_API_KEY}" {{TAG}}
 
 # Deploy to Google Cloud Run.
 deploy-cloudrun *ARGS:
@@ -146,22 +149,54 @@ deploy-aws *ARGS:
 deploy-azure *ARGS:
     ./deploy_azure.sh {{ARGS}}
 
-# ── Code Quality ──────────────────────────────────────────────────────
-
-# Lint shell scripts with shellcheck.
+# Run all lint checks (mirrors workspace bin/lint).
 lint:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo "── ruff check ──"
+    uv run ruff check --fix --preview --unsafe-fixes .
+    echo "── ruff format ──"
+    uv run ruff format --preview .
+    echo "── ty ──"
+    uv run ty check .
+    echo "── pyrefly ──"
+    uv run pyrefly check .
+    echo "── pyright ──"
+    uv run pyright src/ tests/
+    echo "── shellcheck ──"
     shellcheck -x *.sh scripts/*.sh
+    echo "── All lint checks passed ──"
 
-# Format Python code with ruff.
+# Format Python code with ruff (src + tests).
 fmt:
-    uv run ruff format src/
-    uv run ruff check --fix src/
+    uv run ruff format --preview .
+    uv run ruff check --fix --preview --unsafe-fixes .
+
+# Run type checkers only (ty, pyrefly, pyright).
+typecheck:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo "── ty ──"
+    uv run ty check .
+    echo "── pyrefly ──"
+    uv run pyrefly check .
+    echo "── pyright ──"
+    uv run pyright src/ tests/
+
+# Scan dependencies for known vulnerabilities (CVEs).
+audit:
+    uv run --extra dev pip-audit
+
+# Check dependency licenses against an allowlist.
+licenses:
+    uv run --extra dev pip-licenses --allow-only="Apache-2.0;Apache Software License;MIT;MIT License;BSD License;BSD-3-Clause;BSD-2-Clause;PSF-2.0;ISC;Python-2.0;Python Software Foundation License;Mozilla Public License 2.0 (MPL 2.0)"
+
+# Run all security checks (audit + licenses).
+security: audit licenses
 
 # Clean build artifacts and caches.
 clean:
-    rm -rf __pycache__ .ruff_cache .mypy_cache .pytest_cache dist build *.egg-info .venv
-
-# ── Observability (Jaeger v2 via Podman) ──────────────────────────────
+    rm -rf __pycache__ .ruff_cache .pytest_cache dist build *.egg-info .venv
 
 # Start Jaeger v2 container (auto-starts podman machine).
 jaeger-start:

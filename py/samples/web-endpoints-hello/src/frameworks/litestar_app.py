@@ -85,7 +85,7 @@ def create_app(ai: Genkit) -> Litestar:
     """
     state = _AppState(ai=ai)
 
-    @post('/tell-joke')
+    @post("/tell-joke")
     async def handle_tell_joke(data: JokeInput) -> JokeResponse:
         r"""Non-streaming joke endpoint.
 
@@ -99,7 +99,7 @@ def create_app(ai: Genkit) -> Litestar:
         )
         return JokeResponse(joke=result, username=data.username)
 
-    @post('/tell-joke/stream', media_type=MediaType.TEXT)
+    @post("/tell-joke/stream", media_type=MediaType.TEXT)
     async def handle_tell_joke_stream(data: JokeInput) -> Stream:
         r"""Streaming joke endpoint using Server-Sent Events (SSE).
 
@@ -111,26 +111,26 @@ def create_app(ai: Genkit) -> Litestar:
         """
 
         async def event_generator() -> AsyncIterator[str]:
-            username = data.username or 'anonymous'
+            username = data.username or "anonymous"
             stream, response_future = state.ai.generate_stream(
-                prompt=f'Tell a medium-length joke about {data.name} for user {username}.',
+                prompt=f"Tell a medium-length joke about {data.name} for user {username}.",
             )
             async for chunk in stream:
-                yield f'data: {json.dumps({"chunk": chunk.text})}\n\n'
+                yield f"data: {json.dumps({'chunk': chunk.text})}\n\n"
             final = await response_future
-            yield f'data: {json.dumps({"done": True, "joke": final.text})}\n\n'
+            yield f"data: {json.dumps({'done': True, 'joke': final.text})}\n\n"
 
         return Stream(
-            iterator=event_generator(),
-            media_type='text/event-stream',
+            content=event_generator(),
+            media_type="text/event-stream",
             headers={
-                'Cache-Control': 'no-cache',
-                'Connection': 'keep-alive',
-                'X-Accel-Buffering': 'no',
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
             },
         )
 
-    @post('/tell-story/stream', media_type=MediaType.TEXT)
+    @post("/tell-story/stream", media_type=MediaType.TEXT)
     async def handle_tell_story_stream(data: StoryInput) -> Stream:
         r"""Streaming story endpoint using ``flow.stream()``.
 
@@ -144,21 +144,21 @@ def create_app(ai: Genkit) -> Litestar:
         async def event_generator() -> AsyncGenerator[str, None]:
             stream, future = tell_story.stream(input=data)
             async for chunk in stream:
-                yield f'data: {json.dumps({"chunk": chunk})}\n\n'
+                yield f"data: {json.dumps({'chunk': chunk})}\n\n"
             final = await future
-            yield f'data: {json.dumps({"done": True, "story": final.response})}\n\n'
+            yield f"data: {json.dumps({'done': True, 'story': final.response})}\n\n"
 
         return Stream(
-            iterator=event_generator(),
-            media_type='text/event-stream',
+            content=event_generator(),
+            media_type="text/event-stream",
             headers={
-                'Cache-Control': 'no-cache',
-                'Connection': 'keep-alive',
-                'X-Accel-Buffering': 'no',
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
             },
         )
 
-    @post('/translate')
+    @post("/translate")
     async def handle_translate(data: TranslateInput) -> TranslationResult:
         r"""Structured translation endpoint.
 
@@ -170,7 +170,7 @@ def create_app(ai: Genkit) -> Litestar:
         """
         return await translate_text(data)
 
-    @post('/describe-image')
+    @post("/describe-image")
     async def handle_describe_image(data: ImageInput) -> ImageResponse:
         r"""Multimodal image description endpoint.
 
@@ -183,7 +183,7 @@ def create_app(ai: Genkit) -> Litestar:
         description = await describe_image(data)
         return ImageResponse(description=description, image_url=data.image_url)
 
-    @post('/generate-character')
+    @post("/generate-character")
     async def handle_generate_character(data: CharacterInput) -> RpgCharacter:
         r"""Structured RPG character generation endpoint.
 
@@ -195,7 +195,7 @@ def create_app(ai: Genkit) -> Litestar:
         """
         return await generate_character(data)
 
-    @post('/chat')
+    @post("/chat")
     async def handle_chat(data: ChatInput) -> ChatResponse:
         r"""Chat endpoint with a pirate captain persona.
 
@@ -208,7 +208,7 @@ def create_app(ai: Genkit) -> Litestar:
         answer = await pirate_chat(data)
         return ChatResponse(answer=answer)
 
-    @post('/generate-code')
+    @post("/generate-code")
     async def handle_generate_code(data: CodeInput) -> CodeOutput:
         r"""Code generation endpoint.
 
@@ -220,7 +220,7 @@ def create_app(ai: Genkit) -> Litestar:
         """
         return await generate_code(data)
 
-    @post('/review-code')
+    @post("/review-code")
     async def handle_review_code(data: CodeReviewInput) -> dict:
         r"""Code review endpoint using a Dotprompt.
 
@@ -232,10 +232,15 @@ def create_app(ai: Genkit) -> Litestar:
         """
         return await review_code(data)
 
-    @get('/health')
+    @get("/health")
     async def health() -> dict[str, str]:
-        """Health check endpoint."""
-        return {'status': 'ok'}
+        """Liveness check — returns ok if the process is running."""
+        return {"status": "ok"}
+
+    @get("/ready")
+    async def ready() -> dict[str, str]:
+        """Readiness check — returns ok when the app can serve traffic."""
+        return {"status": "ok"}
 
     return Litestar(
         route_handlers=[
@@ -249,5 +254,6 @@ def create_app(ai: Genkit) -> Litestar:
             handle_generate_code,
             handle_review_code,
             health,
+            ready,
         ],
     )

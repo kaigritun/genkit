@@ -32,8 +32,8 @@ import os
 import structlog
 
 from genkit.ai import Genkit
-from genkit.plugins.google_genai import GoogleAI
-from genkit.plugins.google_genai.models.gemini import GoogleAIGeminiVersion
+from genkit.plugins.google_genai import GoogleAI  # type: ignore[reportMissingImports]
+from genkit.plugins.google_genai.models.gemini import GoogleAIGeminiVersion  # type: ignore[reportMissingImports]
 
 from .logging import setup_logging
 
@@ -41,86 +41,93 @@ logger = structlog.get_logger(__name__)
 
 setup_logging()
 
-if 'GEMINI_API_KEY' not in os.environ:
-    os.environ['GEMINI_API_KEY'] = input('Please enter your GEMINI_API_KEY: ')
+if "GEMINI_API_KEY" not in os.environ:
+    os.environ["GEMINI_API_KEY"] = input("Please enter your GEMINI_API_KEY: ")
 
 ai = Genkit(
     plugins=[GoogleAI()],
-    model=f'googleai/{GoogleAIGeminiVersion.GEMINI_3_FLASH_PREVIEW}',
+    model=f"googleai/{GoogleAIGeminiVersion.GEMINI_3_FLASH_PREVIEW}",
 )
 
 
-# ── Platform telemetry auto-detection ─────────────────────────────────
 # Auto-enable platform-specific telemetry unless explicitly disabled.
 # Checks GENKIT_TELEMETRY_DISABLED env var; CLI --no-telemetry is applied later.
-if os.environ.get('GENKIT_TELEMETRY_DISABLED', '').lower() not in ('1', 'true', 'yes'):
+if os.environ.get("GENKIT_TELEMETRY_DISABLED", "").lower() not in ("1", "true", "yes"):
     _telemetry_enabled = False
 
     # GCP: Cloud Run sets K_SERVICE; GCE/GKE set GOOGLE_CLOUD_PROJECT.
-    if os.environ.get('K_SERVICE') or os.environ.get('GOOGLE_CLOUD_PROJECT'):
+    if os.environ.get("K_SERVICE") or os.environ.get("GOOGLE_CLOUD_PROJECT"):
         try:
-            from genkit.plugins.google_cloud import add_gcp_telemetry  # noqa: PLC0415
+            from genkit.plugins.google_cloud import (  # type: ignore[reportMissingImports]
+                add_gcp_telemetry,  # noqa: PLC0415  # type: ignore[reportMissingImports]
+            )
 
             add_gcp_telemetry()
             _telemetry_enabled = True
             logger.info(
-                'GCP telemetry enabled (Cloud Trace + Monitoring)',
-                service=os.environ.get('K_SERVICE', 'unknown'),
+                "GCP telemetry enabled (Cloud Trace + Monitoring)",
+                service=os.environ.get("K_SERVICE", "unknown"),
             )
         except ImportError:
             logger.warning(
-                'genkit-plugin-google-cloud not installed, skipping GCP telemetry. '
-                'Install with: pip install genkit-plugin-google-cloud'
+                "genkit-plugin-google-cloud not installed, skipping GCP telemetry. "
+                "Install with: pip install genkit-plugin-google-cloud"
             )
 
     # AWS: ECS/App Runner set AWS_EXECUTION_ENV or ECS_CONTAINER_METADATA_URI.
-    elif os.environ.get('AWS_EXECUTION_ENV') or os.environ.get('ECS_CONTAINER_METADATA_URI'):
+    elif os.environ.get("AWS_EXECUTION_ENV") or os.environ.get("ECS_CONTAINER_METADATA_URI"):
         try:
-            from genkit.plugins.amazon_bedrock import add_aws_telemetry  # noqa: PLC0415
+            from genkit.plugins.amazon_bedrock import (  # type: ignore[reportMissingImports]
+                add_aws_telemetry,  # noqa: PLC0415  # type: ignore[reportMissingImports]
+            )
 
             add_aws_telemetry()
             _telemetry_enabled = True
             logger.info(
-                'AWS telemetry enabled (X-Ray)',
-                env=os.environ.get('AWS_EXECUTION_ENV', 'unknown'),
+                "AWS telemetry enabled (X-Ray)",
+                env=os.environ.get("AWS_EXECUTION_ENV", "unknown"),
             )
         except ImportError:
             logger.warning(
-                'genkit-plugin-amazon-bedrock not installed, skipping AWS telemetry. '
-                'Install with: pip install genkit-plugin-amazon-bedrock'
+                "genkit-plugin-amazon-bedrock not installed, skipping AWS telemetry. "
+                "Install with: pip install genkit-plugin-amazon-bedrock"
             )
 
     # Azure: Container Apps set CONTAINER_APP_NAME; App Service sets WEBSITE_SITE_NAME.
-    elif os.environ.get('CONTAINER_APP_NAME') or os.environ.get('WEBSITE_SITE_NAME'):
+    elif os.environ.get("CONTAINER_APP_NAME") or os.environ.get("WEBSITE_SITE_NAME"):
         try:
-            from genkit.plugins.microsoft_foundry import add_azure_telemetry  # noqa: PLC0415
+            from genkit.plugins.microsoft_foundry import (  # type: ignore[reportMissingImports]
+                add_azure_telemetry,  # noqa: PLC0415  # type: ignore[reportMissingImports]
+            )
 
             add_azure_telemetry()
             _telemetry_enabled = True
             logger.info(
-                'Azure telemetry enabled (Application Insights)',
-                app=os.environ.get('CONTAINER_APP_NAME', os.environ.get('WEBSITE_SITE_NAME', 'unknown')),
+                "Azure telemetry enabled (Application Insights)",
+                app=os.environ.get("CONTAINER_APP_NAME", os.environ.get("WEBSITE_SITE_NAME", "unknown")),
             )
         except ImportError:
             logger.warning(
-                'genkit-plugin-microsoft-foundry not installed, skipping Azure telemetry. '
-                'Install with: pip install genkit-plugin-microsoft-foundry'
+                "genkit-plugin-microsoft-foundry not installed, skipping Azure telemetry. "
+                "Install with: pip install genkit-plugin-microsoft-foundry"
             )
 
     # Generic OTLP: if OTEL_EXPORTER_OTLP_ENDPOINT is set, use the observability plugin.
-    if not _telemetry_enabled and os.environ.get('OTEL_EXPORTER_OTLP_ENDPOINT'):
+    if not _telemetry_enabled and os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
         try:
-            from genkit.plugins.observability import configure_telemetry  # noqa: PLC0415
+            from genkit.plugins.observability import (  # type: ignore[reportMissingImports]
+                configure_telemetry,  # noqa: PLC0415  # type: ignore[reportMissingImports]
+            )
 
-            configure_telemetry(backend='otlp')
+            configure_telemetry(backend="otlp")
             logger.info(
-                'Generic OTLP telemetry enabled',
-                endpoint=os.environ.get('OTEL_EXPORTER_OTLP_ENDPOINT'),
+                "Generic OTLP telemetry enabled",
+                endpoint=os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
             )
         except ImportError:
             logger.warning(
-                'genkit-plugin-observability not installed, skipping generic telemetry. '
-                'Install with: pip install genkit-plugin-observability'
+                "genkit-plugin-observability not installed, skipping generic telemetry. "
+                "Install with: pip install genkit-plugin-observability"
             )
 else:
-    logger.info('Telemetry disabled via GENKIT_TELEMETRY_DISABLED env var')
+    logger.info("Telemetry disabled via GENKIT_TELEMETRY_DISABLED env var")

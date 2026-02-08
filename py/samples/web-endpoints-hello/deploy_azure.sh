@@ -24,7 +24,7 @@
 #
 # Prerequisites (auto-detected and installed interactively):
 #   - Azure CLI (az)
-#   - Docker or Podman
+#   - Podman or Docker
 #   - GEMINI_API_KEY set in your environment
 #
 # Usage:
@@ -112,6 +112,7 @@ az acr build \
   --registry "${ACR_NAME}" \
   --resource-group "${RESOURCE_GROUP}" \
   --image "${APP_NAME}:latest" \
+  --file Containerfile \
   .
 
 # ── Ensure Container Apps extension ───────────────────────────────────
