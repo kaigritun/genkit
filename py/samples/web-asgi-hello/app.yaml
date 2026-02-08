@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# App Engine Flex configuration for the FastAPI + Genkit sample.
+# App Engine Flex configuration for the Genkit + ASGI sample.
 #
 # Deploy:
 #   gcloud app deploy --project=<PROJECT_ID>

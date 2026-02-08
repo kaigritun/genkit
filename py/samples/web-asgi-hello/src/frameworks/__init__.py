@@ -18,10 +18,5 @@
 
 Each sub-module provides a ``create_app()`` factory that returns an ASGI
 application with all Genkit flow endpoints registered.  The active
-framework is selected at startup via ``--framework=fastapi|litestar``.
+framework is selected at startup via ``--framework=fastapi|litestar|quart``.
 """
-
-from typing import Any
-
-# Protocol-like type alias for ASGI applications.
-ASGIApp = Any

@@ -16,8 +16,8 @@
 
 """Genkit + ASGI demo application package.
 
-Supports both FastAPI and Litestar as ASGI frameworks, selectable via
-``--framework=fastapi|litestar``.
+Supports FastAPI, Litestar, and Quart as ASGI frameworks, selectable via
+``--framework=fastapi|litestar|quart``.
 
 Use ``python -m src`` to start the server.
 """

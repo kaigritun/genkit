@@ -24,17 +24,52 @@
 set dotenv-load := true
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# Ports used by this sample.
+APP_PORT := env("PORT", "8080")
+GENKIT_PORT := "4000"
+JAEGER_UI_PORT := "16686"
+JAEGER_OTLP_PORT := "4318"
+
 # Default: show available commands.
 default:
     @just --list
 
-# Start with FastAPI (default) and hot reload.
+# ── Development ───────────────────────────────────────────────────────
+
+# Start dev server (auto-starts Jaeger for tracing).
+# jaeger.sh handles podman install + machine init if needed.
 dev *ARGS:
-    ./run.sh {{ARGS}}
+    #!/usr/bin/env bash
+    ./scripts/jaeger.sh start || echo "→ Jaeger skipped (continuing without tracing)"
+    ./run.sh --otel-endpoint http://localhost:{{JAEGER_OTLP_PORT}} {{ARGS}}
 
 # Start with Litestar and hot reload.
 dev-litestar *ARGS:
-    ./run.sh --framework litestar {{ARGS}}
+    just dev --framework litestar {{ARGS}}
+
+# Start with Quart and hot reload.
+dev-quart *ARGS:
+    just dev --framework quart {{ARGS}}
+
+# Stop all services (app, Genkit DevUI, Jaeger).
+stop:
+    #!/usr/bin/env bash
+    echo "Stopping all services..."
+    # Kill processes on our ports.
+    for port in {{APP_PORT}} {{GENKIT_PORT}}; do
+        pid=$(lsof -ti tcp:"$port" 2>/dev/null || true)
+        if [ -n "$pid" ]; then
+            echo "  Killing process on port $port (PID $pid)"
+            kill "$pid" 2>/dev/null || true
+        fi
+    done
+    # Stop Jaeger container.
+    if command -v podman &>/dev/null || command -v docker &>/dev/null; then
+        ./scripts/jaeger.sh stop 2>/dev/null || true
+    fi
+    echo "All services stopped."
+
+# ── Testing ───────────────────────────────────────────────────────────
 
 # Run pytest (unit + telemetry tests).
 test *ARGS:
@@ -44,6 +79,8 @@ test *ARGS:
 test-endpoints BASE_URL="http://localhost:8080":
     BASE_URL={{BASE_URL}} ./test_endpoints.sh
 
+# ── Container ─────────────────────────────────────────────────────────
+
 # Build the container image (podman preferred).
 build TAG="genkit-asgi":
     podman build -t {{TAG}} .
@@ -51,6 +88,8 @@ build TAG="genkit-asgi":
 # Run the container locally.
 run-container TAG="genkit-asgi":
     podman run -p 8080:8080 -e GEMINI_API_KEY="${GEMINI_API_KEY}" {{TAG}}
+
+# ── Deploy ────────────────────────────────────────────────────────────
 
 # Deploy to Google Cloud Run.
 deploy-cloudrun *ARGS:
@@ -75,6 +114,8 @@ deploy-aws *ARGS:
 # Deploy to Azure Container Apps.
 deploy-azure *ARGS:
     ./deploy_azure.sh {{ARGS}}
+
+# ── Code Quality ──────────────────────────────────────────────────────
 
 # Lint shell scripts with shellcheck.
 lint:
@@ -110,8 +151,3 @@ jaeger-open:
 # Tail Jaeger container logs.
 jaeger-logs:
     ./scripts/jaeger.sh logs
-
-# Start dev server with tracing to local Jaeger.
-dev-traced *ARGS:
-    ./scripts/jaeger.sh start
-    ./run.sh --otel-endpoint http://localhost:4318 {{ARGS}}

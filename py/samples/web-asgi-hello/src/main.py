@@ -17,14 +17,15 @@
 r"""Genkit + ASGI demo — entry point.
 
 A reference sample showing how to integrate Google Genkit with ASGI web
-frameworks (FastAPI or Litestar).  Both frameworks' native ASGI support
-means Genkit flows can be called directly — ``await tell_joke(input)``
-— with no adapter needed.
+frameworks (FastAPI, Litestar, or Quart).  All three frameworks' native
+ASGI support means Genkit flows can be called directly —
+``await tell_joke(input)`` — with no adapter needed.
 
 CLI Usage::
 
     python -m src                                   # FastAPI + granian
     python -m src --framework litestar              # Litestar + granian
+    python -m src --framework quart                 # Quart + granian
     python -m src --framework fastapi --server uvicorn
     python -m src --env staging                     # load .staging.env
     python -m src --env production --port 9090
@@ -41,7 +42,8 @@ Module Structure::
     ├── frameworks/
     │   ├── __init__.py      — Framework adapter package
     │   ├── fastapi_app.py   — FastAPI app factory + routes
-    │   └── litestar_app.py  — Litestar app factory + routes
+    │   ├── litestar_app.py  — Litestar app factory + routes
+    │   └── quart_app.py     — Quart app factory + routes
     ├── logging.py           — Structured logging (Rich + structlog)
     ├── main.py              — This file — CLI entry point
     ├── schemas.py           — Pydantic input/output models
@@ -56,7 +58,7 @@ import uvloop
 
 from .app_init import ai
 from .config import make_settings, parse_args
-from .server import serve_granian, serve_uvicorn
+from .server import serve_granian, serve_hypercorn, serve_uvicorn
 from .telemetry import setup_otel_instrumentation
 
 logger = structlog.get_logger(__name__)
@@ -66,13 +68,15 @@ def _create_app(framework: str) -> object:
     """Create the ASGI app using the selected framework adapter.
 
     Args:
-        framework: Either ``"fastapi"`` or ``"litestar"``.
+        framework: One of ``"fastapi"``, ``"litestar"``, or ``"quart"``.
 
     Returns:
         An ASGI-compatible application instance.
     """
     if framework == 'litestar':
         from .frameworks.litestar_app import create_app  # noqa: PLC0415
+    elif framework == 'quart':
+        from .frameworks.quart_app import create_app  # noqa: PLC0415
     else:
         from .frameworks.fastapi_app import create_app  # noqa: PLC0415
     return create_app(ai)
@@ -109,6 +113,8 @@ def main() -> None:
 
     if server_choice == 'granian':
         ai.run_main(serve_granian(app, port, settings.log_level))
+    elif server_choice == 'hypercorn':
+        ai.run_main(serve_hypercorn(app, port, settings.log_level))
     else:
         uvloop.install()
         ai.run_main(serve_uvicorn(app, port, settings.log_level))

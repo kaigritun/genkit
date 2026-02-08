@@ -33,7 +33,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-source "../_common.sh"
+source "$(dirname "$0")/scripts/_common.sh"
 
 PROJECT=""
 

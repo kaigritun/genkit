@@ -1,8 +1,9 @@
 # Genkit + ASGI Integration Sample
 
 This sample demonstrates how to serve Genkit AI flows via ASGI web frameworks
-— [FastAPI](https://fastapi.tiangolo.com/) or
-[Litestar](https://docs.litestar.dev/) — exercising several core Genkit
+— [FastAPI](https://fastapi.tiangolo.com/),
+[Litestar](https://docs.litestar.dev/), or
+[Quart](https://quart.palletsprojects.com/) — exercising several core Genkit
 capabilities in a real web-server context.
 
 **This sample is designed to be self-contained and copyable as a template
@@ -22,7 +23,7 @@ for your own Genkit + ASGI projects.**
 | **Dotprompt** | `ai.prompt()` | `/review-code` — .prompt file with template + schema |
 | **Traced steps** | `ai.run()` | `sanitize-input` sub-span inside `translate_text` |
 | **ASGI server** | `--server` CLI | granian (default, Rust) or uvicorn + uvloop |
-| **Framework choice** | `--framework` CLI | FastAPI (default) or Litestar |
+| **Framework choice** | `--framework` CLI | FastAPI (default), Litestar, or Quart |
 
 ## Architecture
 
@@ -54,7 +55,8 @@ src/
 ├── frameworks/
 │   ├── __init__.py      — Framework adapter package
 │   ├── fastapi_app.py   — FastAPI app factory + routes
-│   └── litestar_app.py  — Litestar app factory + routes
+│   ├── litestar_app.py  — Litestar app factory + routes
+│   └── quart_app.py     — Quart app factory + routes
 ├── logging.py           — Structured logging (Rich + structlog)
 ├── main.py              — CLI entry point
 ├── schemas.py           — Pydantic input/output models
@@ -76,7 +78,7 @@ src/
 | `POST` | `/review-code` | Code review via Dotprompt (.prompt file) |
 | `POST` | `/chat` | Pirate captain persona (system prompt) |
 | `GET`  | `/health` | Health check |
-| `GET`  | `/docs` | Swagger UI (FastAPI) or Schema (Litestar) |
+| `GET`  | `/docs` | Swagger UI (FastAPI), Schema (Litestar), or N/A (Quart) |
 
 ## Setup
 
@@ -118,8 +120,10 @@ For deployed environments, use the platform's native secrets instead
 ```bash
 ./run.sh                            # FastAPI + granian (default)
 ./run.sh --framework litestar       # Litestar + granian
+./run.sh --framework quart          # Quart + granian
 ./run.sh --server uvicorn           # FastAPI + uvicorn
-./run.sh --framework litestar --server uvicorn  # Litestar + uvicorn
+./run.sh --server hypercorn         # FastAPI + hypercorn
+./run.sh --framework quart --server hypercorn  # Quart + hypercorn
 ```
 
 This starts:
@@ -135,8 +139,8 @@ python -m src [OPTIONS]
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--framework {fastapi,litestar}` | `fastapi` | ASGI framework to use |
-| `--server {granian,uvicorn}` | `granian` | ASGI server to use |
+| `--framework {fastapi,litestar,quart}` | `fastapi` | ASGI framework to use |
+| `--server {granian,uvicorn,hypercorn}` | `granian` | ASGI server to use |
 | `--env ENV` | *(none)* | Load `.<ENV>.env` on top of `.env` (e.g. `--env staging`) |
 | `--port PORT` | `$PORT` or `8080` | Port to listen on |
 | `--no-telemetry` | *(off)* | Disable all telemetry export |
@@ -167,17 +171,33 @@ python -m src --env production --server uvicorn --port 9090
 
 ### Server Comparison
 
-| Server | Language | Event loop | Best for |
-|--------|----------|-----------|----------|
-| **granian** (default) | Rust | Built-in | Production throughput |
-| **uvicorn** | Python | uvloop (libuv) | Ecosystem compatibility |
+| Server | Language | Event Loop | HTTP/2 | WebSocket | Best For |
+|--------|----------|-----------|--------|-----------|----------|
+| **granian** (default) | Rust | tokio (built-in) | ✅ | ✅ | Production throughput — fastest in benchmarks |
+| **uvicorn** | Python | uvloop (libuv) | ❌ | ✅ | Ecosystem compatibility — most popular |
+| **hypercorn** | Python | anyio (asyncio/trio) | ✅ | ✅ | Quart users, HTTP/2 — same author as Quart |
+| **daphne** *(not included)* | Python | Twisted | ✅ | ✅ | Django Channels only |
 
 ### Framework Comparison
 
-| Framework | Description | API docs |
-|-----------|-------------|----------|
-| **FastAPI** (default) | Widely adopted, great ecosystem, auto Swagger UI | `/docs`, `/redoc` |
-| **Litestar** | High performance, batteries-included, built-in OTel | `/schema` |
+| Feature | **FastAPI** (default) | **Litestar** | **Quart** |
+|---------|----------------------|-------------|-----------|
+| **API style** | Decorator + type hints | Decorator + type hints | Flask-style decorators |
+| **Auto API docs** | ✅ Swagger UI + ReDoc | ✅ Built-in schema UI | ❌ Manual (Flask-like) |
+| **Pydantic models** | ✅ Native (v1 + v2) | ✅ Native (v2 + attrs + msgspec) | ⚠️ Manual `.model_dump()` |
+| **SSE streaming** | ✅ `StreamingResponse` | ✅ `Stream` | ✅ `Response` generator |
+| **Dependency injection** | ✅ `Depends()` | ✅ Built-in DI container | ❌ Manual / Flask extensions |
+| **Middleware** | ✅ Starlette-based | ✅ Own middleware stack | ✅ Flask-style `before_request` |
+| **OpenTelemetry** | ✅ `opentelemetry-instrumentation-fastapi` | ✅ Built-in `litestar.contrib.opentelemetry` | ✅ Generic ASGI middleware |
+| **WebSocket** | ✅ Native | ✅ Native | ✅ Native |
+| **Ecosystem** | ⭐⭐⭐⭐⭐ Largest | ⭐⭐⭐ Growing | ⭐⭐⭐ Flask ecosystem |
+| **Best for** | New async projects | Performance-critical APIs | **Migrating from Flask** |
+| **Django** *(not included)* | — | — | — |
+
+> **Why not Django?** Django supports ASGI since 3.0+, but it's a full-stack
+> framework (ORM, admin, settings module, etc.) with a fundamentally different
+> project structure. Django users should integrate Genkit into their existing
+> Django project rather than starting from this template.
 
 ## Production Mode
 
@@ -345,8 +365,10 @@ Run `just` to see all available commands:
 
 ```
 just                    # Show all commands
-just dev                # FastAPI + granian with hot reload
-just dev-litestar       # Litestar + granian with hot reload
+just dev                # Start app + Jaeger (auto-installs podman)
+just dev-litestar       # Same, with Litestar framework
+just dev-quart          # Same, with Quart framework
+just stop               # Stop everything (app, DevUI, Jaeger)
 just test               # Run pytest (unit + telemetry)
 just deploy-cloudrun    # Deploy to Cloud Run
 just deploy-appengine   # Deploy to App Engine
@@ -494,7 +516,8 @@ gcloud run deploy genkit-asgi \
 ## Telemetry
 
 The app auto-detects the cloud platform at startup and enables the
-appropriate telemetry plugin. Both FastAPI and Litestar are instrumented:
+appropriate telemetry plugin. All three frameworks (FastAPI, Litestar,
+Quart) are instrumented via OpenTelemetry:
 
 | Cloud | Detection env var | Plugin | Data sent to |
 |-------|------------------|--------|--------------||
@@ -522,13 +545,37 @@ pip install "web-asgi-hello[observability]"
 
 ### Local Tracing with Jaeger
 
-```bash
-# Start Jaeger and the dev server with tracing
-just dev-traced
+`just dev` **automatically starts Jaeger** for local trace visualization.
+If podman isn't installed, it will be installed via Homebrew (macOS) or
+your system package manager (Linux). The podman machine is initialized
+and started automatically on macOS.
 
-# Or manually:
-./scripts/jaeger.sh start
-./run.sh --otel-endpoint http://localhost:4318
+```bash
+just dev                    # installs podman → starts Jaeger → starts app
+```
+
+After startup:
+- **App** → `http://localhost:8080`
+- **Jaeger UI** → `http://localhost:16686` (traces appear here)
+- **Genkit DevUI** → `http://localhost:4000`
+
+**Stop everything** (app, DevUI, Jaeger):
+```bash
+just stop
+```
+
+If you want to run **without tracing**, use `./run.sh` directly:
+```bash
+./run.sh                    # app only, no Jaeger
+```
+
+**Manual Jaeger management:**
+```bash
+just jaeger-start     # Start Jaeger container
+just jaeger-stop      # Stop Jaeger container
+just jaeger-status    # Show Jaeger ports and status
+just jaeger-open      # Open Jaeger UI in browser
+just jaeger-logs      # Tail Jaeger container logs
 ```
 
 ### Disabling Telemetry

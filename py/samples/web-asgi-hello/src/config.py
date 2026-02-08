@@ -69,8 +69,8 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ''
     port: int = 8080
-    server: Literal['granian', 'uvicorn'] = 'granian'
-    framework: Literal['fastapi', 'litestar'] = 'fastapi'
+    server: Literal['granian', 'uvicorn', 'hypercorn'] = 'granian'
+    framework: Literal['fastapi', 'litestar', 'quart'] = 'fastapi'
     log_level: str = 'info'
     telemetry_disabled: bool = False
 
@@ -99,7 +99,7 @@ def parse_args() -> argparse.Namespace:
         5. Settings defaults   (port=8080, server=granian, framework=fastapi)
     """
     parser = argparse.ArgumentParser(
-        description='Genkit + ASGI demo server (FastAPI or Litestar)',
+        description='Genkit + ASGI demo server (FastAPI, Litestar, or Quart)',
     )
     parser.add_argument(
         '--env',
@@ -109,13 +109,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         '--framework',
-        choices=['fastapi', 'litestar'],
+        choices=['fastapi', 'litestar', 'quart'],
         default=None,
         help='ASGI framework (default from settings: fastapi)',
     )
     parser.add_argument(
         '--server',
-        choices=['granian', 'uvicorn'],
+        choices=['granian', 'uvicorn', 'hypercorn'],
         default=None,
         help='ASGI server override (default from settings: granian)',
     )

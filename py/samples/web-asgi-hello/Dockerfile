@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Multi-stage Dockerfile for deploying the FastAPI + Genkit sample.
+# Multi-stage Dockerfile for deploying the Genkit + ASGI sample (FastAPI / Litestar).
 #
 # Usage (podman preferred, docker also works):
 #   podman build -t genkit-asgi .

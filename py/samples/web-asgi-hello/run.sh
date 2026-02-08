@@ -2,7 +2,7 @@
 # Copyright 2026 Google LLC
 # SPDX-License-Identifier: Apache-2.0
 
-# ASGI Integration Demo (FastAPI / Litestar)
+# ASGI Integration Demo (FastAPI / Litestar / Quart)
 # ===========================================
 #
 # Demonstrates integrating Genkit with ASGI web frameworks.
@@ -13,21 +13,22 @@
 # Usage:
 #   ./run.sh                          # Start with FastAPI (default)
 #   ./run.sh --framework litestar     # Start with Litestar
+#   ./run.sh --framework quart        # Start with Quart
 #   ./run.sh --server uvicorn         # Use uvicorn instead of granian
 #   ./run.sh --help                   # Show this help message
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# shellcheck source=../_common.sh
-source "../_common.sh"
+# shellcheck source=scripts/_common.sh
+source "$(dirname "$0")/scripts/_common.sh"
 
 print_help() {
     print_banner "ASGI Integration Demo" "⚡"
     echo "Usage: ./run.sh [options]"
     echo ""
     echo "Options:"
-    echo "  --framework fastapi|litestar  ASGI framework (default: fastapi)"
+    echo "  --framework fastapi|litestar|quart  ASGI framework (default: fastapi)"
     echo "  --server granian|uvicorn      ASGI server (default: granian)"
     echo "  --port PORT                   Server port (default: 8080)"
     echo "  --env ENV                     Load .<ENV>.env file"

@@ -34,7 +34,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-source "../_common.sh"
+source "$(dirname "$0")/scripts/_common.sh"
 
 SERVICE_NAME="${SERVICE_NAME:-genkit-asgi}"
 REGION="${REGION:-us-east-1}"

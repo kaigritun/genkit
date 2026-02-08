@@ -111,7 +111,7 @@ cd py/samples/<sample-name>
 
 | Sample | Features | Description |
 |--------|----------|-------------|
-| **web-asgi-hello** | FastAPI, Litestar | ASGI endpoints with multi-cloud deploy, auto-telemetry |
+| **web-asgi-hello** | FastAPI, Litestar, Quart | ASGI endpoints with multi-cloud deploy, auto-telemetry |
 | **web-flask-hello** | Flask | Flask HTTP endpoints with Genkit |
 | **web-multi-server** | Litestar, Starlette | Multiple Genkit servers |
 | **web-short-n-long** | ASGI | ASGI deployment with long-running flows |

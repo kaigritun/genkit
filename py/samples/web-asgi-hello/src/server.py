@@ -14,23 +14,21 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""ASGI server helpers — uvicorn and granian.
+"""ASGI server helpers — granian, uvicorn, and hypercorn.
 
-Both servers accept any ASGI application (FastAPI, Litestar, Starlette, etc.)
+All three servers accept any ASGI application (FastAPI, Litestar, Quart, etc.)
 and serve it on the configured port.
 
 Two servers run concurrently at startup:
 
-1. An ASGI server (granian or uvicorn) serves the app on ``$PORT``.
+1. An ASGI server (granian, uvicorn, or hypercorn) serves the app on ``$PORT``.
 2. ``ai.run_main()`` starts the Genkit reflection server on ``:4000`` (dev only).
 """
-
-from typing import Any
 
 import uvicorn
 
 
-async def serve_uvicorn(app: Any, port: int, log_level: str) -> None:
+async def serve_uvicorn(app: object, port: int, log_level: str) -> None:
     """Start the ASGI app via uvicorn.
 
     Args:
@@ -48,7 +46,7 @@ async def serve_uvicorn(app: Any, port: int, log_level: str) -> None:
     await server.serve()
 
 
-async def serve_granian(app: Any, port: int, log_level: str) -> None:
+async def serve_granian(app: object, port: int, log_level: str) -> None:
     """Start the ASGI app via granian's embedded async server.
 
     Granian is a Rust-powered ASGI server that provides high throughput
@@ -78,3 +76,31 @@ async def serve_granian(app: Any, port: int, log_level: str) -> None:
         interface=Interfaces.ASGI,
     )
     await server.serve()
+
+
+async def serve_hypercorn(app: object, port: int, log_level: str) -> None:
+    """Start the ASGI app via Hypercorn.
+
+    Hypercorn supports HTTP/2 and is written by the same author as Quart,
+    making it the natural pairing for Quart apps. It uses anyio under the
+    hood, supporting both asyncio and trio event loops.
+
+    Args:
+        app: Any ASGI-compatible application.
+        port: TCP port to bind.
+        log_level: Logging level (e.g. ``"info"``, ``"debug"``).
+    """
+    try:
+        from hypercorn.asyncio import serve  # noqa: PLC0415
+        from hypercorn.config import Config  # noqa: PLC0415
+    except ImportError as err:
+        raise SystemExit(
+            'hypercorn is not installed. Install it with:\n'
+            '  pip install hypercorn\n'
+            'Or add "hypercorn>=0.17.0" to your pyproject.toml dependencies.'
+        ) from err
+
+    config = Config()
+    config.bind = [f'0.0.0.0:{port}']  # noqa: S104 - bind to all interfaces for container/dev use
+    config.loglevel = log_level.upper()
+    await serve(app, config)  # type: ignore[arg-type]

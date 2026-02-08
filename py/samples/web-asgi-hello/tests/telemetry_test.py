@@ -34,14 +34,8 @@ import pytest_asyncio
 from conftest import otel_exporter
 from endpoints_test import app, mock_ai
 from httpx import ASGITransport, AsyncClient
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.resources import SERVICE_NAME
-
-# Skip this entire module if OTel FastAPI instrumentation isn't installed
-# (it's an optional dependency in pyproject.toml under [otel]).
-FastAPIInstrumentor = pytest.importorskip(
-    'opentelemetry.instrumentation.fastapi',
-    reason='opentelemetry-instrumentation-fastapi not installed',
-).FastAPIInstrumentor
 
 # Instrument FastAPI — idempotent guard prevents double-instrumentation
 # when both endpoints_test.py and this file run in the same session.
@@ -74,9 +68,7 @@ async def test_health_creates_trace_span(client: AsyncClient) -> None:
     if not spans:
         pytest.fail('Expected at least one span, got none')
 
-    health_spans = [
-        s for s in spans if s.attributes and s.attributes.get('http.route') == '/health'
-    ]
+    health_spans = [s for s in spans if s.attributes and s.attributes.get('http.route') == '/health']
     if not health_spans:
         all_routes = [s.attributes.get('http.route', 'N/A') for s in spans if s.attributes]
         pytest.fail(f'No span with http.route=/health. Routes found: {all_routes}')
@@ -102,9 +94,7 @@ async def test_tell_joke_creates_trace_span(client: AsyncClient) -> None:
         pytest.fail(f'Expected 200, got {response.status_code}')
 
     spans = otel_exporter.get_finished_spans()
-    joke_spans = [
-        s for s in spans if s.attributes and s.attributes.get('http.route') == '/tell-joke'
-    ]
+    joke_spans = [s for s in spans if s.attributes and s.attributes.get('http.route') == '/tell-joke']
     if not joke_spans:
         all_routes = [s.attributes.get('http.route', 'N/A') for s in spans if s.attributes]
         pytest.fail(f'No span for /tell-joke. Routes found: {all_routes}')
@@ -132,9 +122,7 @@ async def test_multiple_requests_create_independent_spans(client: AsyncClient) -
     await client.get('/health')
 
     spans = otel_exporter.get_finished_spans()
-    health_spans = [
-        s for s in spans if s.attributes and s.attributes.get('http.route') == '/health'
-    ]
+    health_spans = [s for s in spans if s.attributes and s.attributes.get('http.route') == '/health']
     if len(health_spans) < 2:
         pytest.fail(f'Expected at least 2 spans for /health, got {len(health_spans)}')
 
