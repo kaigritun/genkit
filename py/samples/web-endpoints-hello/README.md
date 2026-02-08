@@ -125,6 +125,25 @@ methods without a `.proto` file.
 
 ## Setup
 
+### Prerequisites
+
+The `./setup.sh` script auto-detects your OS and installs all tools:
+
+```bash
+./setup.sh           # Install everything
+./setup.sh --check   # Just check what's installed
+```
+
+| Tool | macOS | Debian / Ubuntu | Fedora |
+|------|-------|-----------------|--------|
+| **uv** | curl installer | curl installer | curl installer |
+| **just** | `brew install just` | `apt install just` (24.04+) or official installer | `dnf install just` (39+) or official installer |
+| **podman** | `brew install podman` | `apt install podman` | `dnf install podman` |
+| **genkit CLI** | `npm install -g genkit-cli` | `npm install -g genkit-cli` | `npm install -g genkit-cli` |
+| **grpcurl** | `brew install grpcurl` | `go install .../grpcurl@latest` or prebuilt binary | `go install .../grpcurl@latest` or prebuilt binary |
+| **grpcui** | `brew install grpcui` | `go install .../grpcui@latest` | `go install .../grpcui@latest` |
+| **shellcheck** | `brew install shellcheck` | `apt install shellcheck` | `dnf install ShellCheck` |
+
 ### Get a Gemini API Key
 
 1. Visit [Google AI Studio](https://aistudio.google.com/apikey)
@@ -407,9 +426,15 @@ BASE_URL=https://my-app.run.app ./test_endpoints.sh
 Install `grpcurl` and `grpcui`:
 
 ```bash
-brew install grpcurl grpcui    # macOS
-# or: go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest
-# or: go install github.com/fullstorydev/grpcui/cmd/grpcui@latest
+# macOS
+brew install grpcurl grpcui
+
+# Linux (via Go)
+go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest
+go install github.com/fullstorydev/grpcui/cmd/grpcui@latest
+
+# Or run setup.sh to auto-install everything
+./setup.sh
 ```
 
 **Interactive web UI** (like Swagger UI, but for gRPC):

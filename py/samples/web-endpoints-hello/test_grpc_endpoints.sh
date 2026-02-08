@@ -18,8 +18,13 @@
 # gRPC integration tests — exercises all gRPC endpoints with grpcurl.
 #
 # Prerequisites:
-#   - grpcurl:  brew install grpcurl   (or go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest)
-#   - grpcui (optional): brew install grpcui  (web UI for gRPC)
+#   - grpcurl:
+#       macOS:  brew install grpcurl
+#       Linux:  go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest
+#               or download from https://github.com/fullstorydev/grpcurl/releases
+#   - grpcui (optional):
+#       macOS:  brew install grpcui
+#       Linux:  go install github.com/fullstorydev/grpcui/cmd/grpcui@latest
 #
 # Usage:
 #   1. Start the server:  ./run.sh
@@ -38,7 +43,6 @@ GRPC_ADDR="${GRPC_ADDR:-localhost:50051}"
 GREEN='\033[0;32m'
 RED='\033[0;31m'
 CYAN='\033[0;36m'
-YELLOW='\033[1;33m'
 DIM='\033[2m'
 NC='\033[0m'
 
@@ -48,10 +52,12 @@ if ! command -v grpcurl &>/dev/null; then
     echo -e "${RED}Error: grpcurl is not installed.${NC}"
     echo ""
     echo "Install it:"
-    echo "  brew install grpcurl                    # macOS"
-    echo "  go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest  # Go"
+    echo "  brew install grpcurl                                            # macOS"
+    echo "  go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest  # Linux (Go)"
+    echo "  ./setup.sh                                                     # auto-installs"
     echo ""
-    echo "More info: https://github.com/fullstorydev/grpcurl"
+    echo "Or download a prebuilt binary:"
+    echo "  https://github.com/fullstorydev/grpcurl/releases"
     exit 1
 fi
 
