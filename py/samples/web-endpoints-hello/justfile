@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# ASGI + Genkit sample — run `just` to see all available commands.
+# Genkit endpoints sample (REST + gRPC) — run `just` to see all commands.
 #
 # Install just: https://github.com/casey/just#installation
 #   brew install just        # macOS
@@ -26,6 +26,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Ports used by this sample.
 APP_PORT := env("PORT", "8080")
+GRPC_PORT := env("GRPC_PORT", "50051")
 GENKIT_PORT := "4000"
 JAEGER_UI_PORT := "16686"
 JAEGER_OTLP_PORT := "4318"
@@ -51,12 +52,12 @@ dev-litestar *ARGS:
 dev-quart *ARGS:
     just dev --framework quart {{ARGS}}
 
-# Stop all services (app, Genkit DevUI, Jaeger).
+# Stop all services (app, gRPC, Genkit DevUI, Jaeger).
 stop:
     #!/usr/bin/env bash
     echo "Stopping all services..."
     # Kill processes on our ports.
-    for port in {{APP_PORT}} {{GENKIT_PORT}}; do
+    for port in {{APP_PORT}} {{GRPC_PORT}} {{GENKIT_PORT}}; do
         pid=$(lsof -ti tcp:"$port" 2>/dev/null || true)
         if [ -n "$pid" ]; then
             echo "  Killing process on port $port (PID $pid)"
@@ -75,19 +76,49 @@ stop:
 test *ARGS:
     uv run pytest tests/ -xvs {{ARGS}}
 
-# Run integration tests against a local or remote server.
+# Run REST integration tests against a local or remote server.
 test-endpoints BASE_URL="http://localhost:8080":
     BASE_URL={{BASE_URL}} ./test_endpoints.sh
+
+# Run gRPC integration tests against the gRPC server.
+test-grpc-endpoints GRPC_ADDR="localhost:{{GRPC_PORT}}":
+    GRPC_ADDR={{GRPC_ADDR}} ./test_grpc_endpoints.sh
+
+# Run both REST and gRPC integration tests.
+test-all BASE_URL="http://localhost:8080" GRPC_ADDR="localhost:{{GRPC_PORT}}":
+    #!/usr/bin/env bash
+    echo "═══ REST endpoint tests ═══"
+    BASE_URL={{BASE_URL}} ./test_endpoints.sh
+    echo ""
+    echo "═══ gRPC endpoint tests ═══"
+    GRPC_ADDR={{GRPC_ADDR}} ./test_grpc_endpoints.sh
+
+# ── gRPC ──────────────────────────────────────────────────────────────
+
+# Regenerate Python gRPC stubs from protos/genkit_sample.proto.
+proto:
+    ./scripts/generate_proto.sh
+
+# Open grpcui web UI for interactive gRPC testing.
+grpcui GRPC_ADDR="localhost:{{GRPC_PORT}}":
+    @echo "Opening grpcui for {{GRPC_ADDR}}..."
+    grpcui -plaintext {{GRPC_ADDR}}
+
+# List all gRPC services and methods via reflection.
+grpc-list GRPC_ADDR="localhost:{{GRPC_PORT}}":
+    grpcurl -plaintext {{GRPC_ADDR}} list
+    @echo ""
+    grpcurl -plaintext {{GRPC_ADDR}} describe genkit.sample.v1.GenkitService
 
 # ── Container ─────────────────────────────────────────────────────────
 
 # Build the container image (podman preferred).
-build TAG="genkit-asgi":
+build TAG="genkit-endpoints":
     podman build -t {{TAG}} .
 
 # Run the container locally.
-run-container TAG="genkit-asgi":
-    podman run -p 8080:8080 -e GEMINI_API_KEY="${GEMINI_API_KEY}" {{TAG}}
+run-container TAG="genkit-endpoints":
+    podman run -p 8080:8080 -p 50051:50051 -e GEMINI_API_KEY="${GEMINI_API_KEY}" {{TAG}}
 
 # ── Deploy ────────────────────────────────────────────────────────────
 
@@ -119,7 +150,7 @@ deploy-azure *ARGS:
 
 # Lint shell scripts with shellcheck.
 lint:
-    shellcheck -x *.sh deploy_*.sh scripts/*.sh
+    shellcheck -x *.sh scripts/*.sh
 
 # Format Python code with ruff.
 fmt:

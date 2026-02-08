@@ -45,6 +45,10 @@ dependencies = [
   "genkit",
   "genkit-plugin-google-genai",
   "uvloop>=0.21.0",
+  # gRPC — server, codegen, and reflection (for grpcui / grpcurl).
+  "grpcio>=1.68.0",
+  "grpcio-tools>=1.68.0",
+  "grpcio-reflection>=1.68.0",
   # OpenTelemetry — included in main deps so tracing works out of the box.
   "opentelemetry-api>=1.20.0",
   "opentelemetry-sdk>=1.20.0",
@@ -52,9 +56,9 @@ dependencies = [
   "opentelemetry-instrumentation-fastapi>=0.41b0",
   "opentelemetry-instrumentation-asgi>=0.41b0",
 ]
-description = "Genkit + ASGI integration sample (FastAPI, Litestar & Quart)"
+description = "Genkit endpoints sample — REST (FastAPI, Litestar, Quart) + gRPC"
 license = "Apache-2.0"
-name = "web-asgi-hello"
+name = "web-endpoints-hello"
 readme = "README.md"
 requires-python = ">=3.10"
 version = "0.1.0"

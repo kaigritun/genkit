@@ -1,9 +1,10 @@
-# web-asgi-hello — Sample Guidelines
+# web-endpoints-hello — Sample Guidelines
 
 ## Overview
 
-This is a **self-contained, template-ready** Genkit + ASGI sample. It can be
-copied out of the monorepo and used as a standalone project starter.
+This is a **self-contained, template-ready** Genkit endpoints sample. It
+demonstrates all the ways to expose Genkit flows: REST (ASGI) and gRPC.
+It can be copied out of the monorepo and used as a standalone project starter.
 
 ## Self-Contained Design
 
@@ -12,14 +13,15 @@ files outside its directory:
 
 - `scripts/_common.sh` — Shared shell utilities (local copy)
 - `scripts/jaeger.sh` — Jaeger container management (auto-installs podman)
+- `scripts/generate_proto.sh` — Regenerate gRPC stubs from proto definition
 - `setup.sh` — Installs all development tools (uv, just, podman, genkit CLI)
 - `deploy_*.sh` — Platform-specific deployment scripts
-- `run.sh` — Main entry point for running the app
+- `run.sh` — Main entry point for running the app (REST + gRPC)
 
 ### Using as a Template
 
 ```bash
-cp -r web-asgi-hello my-project
+cp -r web-endpoints-hello my-project
 cd my-project
 ./setup.sh             # Install tools + Python deps
 just dev               # Start app + Jaeger
@@ -52,19 +54,24 @@ src/
 ├── app_init.py         # Genkit instance + cloud telemetry
 ├── config.py           # Settings via pydantic-settings + CLI args
 ├── flows.py            # Genkit flow definitions
-├── main.py             # Entry point: create app → start server
+├── generated/          # Protobuf + gRPC stubs (auto-generated)
+├── grpc_server.py      # gRPC service implementation
+├── main.py             # Entry point: create app → start servers (REST + gRPC)
 ├── server.py           # ASGI server helpers (granian/uvicorn/hypercorn)
 ├── telemetry.py        # OpenTelemetry setup + framework instrumentation
 └── frameworks/
     ├── fastapi_app.py  # FastAPI adapter
     ├── litestar_app.py # Litestar adapter
     └── quart_app.py    # Quart adapter
+protos/
+└── genkit_sample.proto # gRPC service definition
 ```
 
 ## Frameworks & Servers
 
-- **Frameworks**: FastAPI (default), Litestar, Quart — selected via `--framework`
-- **Servers**: granian (default), uvicorn, hypercorn — selected via `--server`
+- **REST Frameworks**: FastAPI (default), Litestar, Quart — selected via `--framework`
+- **ASGI Servers**: granian (default), uvicorn, hypercorn — selected via `--server`
+- **gRPC Server**: runs in parallel on `:50051` (disable with `--no-grpc`)
 - Each framework adapter in `src/frameworks/` provides a `create_app(ai)` factory
 
 ## Tracing

@@ -69,6 +69,7 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ''
     port: int = 8080
+    grpc_port: int = 50051
     server: Literal['granian', 'uvicorn', 'hypercorn'] = 'granian'
     framework: Literal['fastapi', 'litestar', 'quart'] = 'fastapi'
     log_level: str = 'info'
@@ -78,7 +79,7 @@ class Settings(BaseSettings):
     # OTEL_EXPORTER_OTLP_ENDPOINT takes standard OTel precedence.
     otel_exporter_otlp_endpoint: str = ''
     otel_exporter_otlp_protocol: Literal['grpc', 'http/protobuf'] = 'http/protobuf'
-    otel_service_name: str = 'genkit-asgi-hello'
+    otel_service_name: str = 'genkit-endpoints-hello'
 
 
 def make_settings(env: str | None = None) -> Settings:
@@ -124,6 +125,18 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=None,
         help='Port override (default from settings: $PORT or 8080)',
+    )
+    parser.add_argument(
+        '--grpc-port',
+        type=int,
+        default=None,
+        help='gRPC server port (default from settings: $GRPC_PORT or 50051)',
+    )
+    parser.add_argument(
+        '--no-grpc',
+        action='store_true',
+        default=None,
+        help='Disable the gRPC server (only serve REST/ASGI)',
     )
     parser.add_argument(
         '--no-telemetry',

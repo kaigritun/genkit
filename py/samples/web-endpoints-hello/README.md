@@ -1,13 +1,21 @@
-# Genkit + ASGI Integration Sample
+# Genkit Endpoints Sample (REST + gRPC)
 
-This sample demonstrates how to serve Genkit AI flows via ASGI web frameworks
-— [FastAPI](https://fastapi.tiangolo.com/),
-[Litestar](https://docs.litestar.dev/), or
-[Quart](https://quart.palletsprojects.com/) — exercising several core Genkit
-capabilities in a real web-server context.
+A kitchen-sink sample that shows **all the ways** to expose Genkit AI flows
+as network endpoints:
+
+- **REST** via ASGI frameworks —
+  [FastAPI](https://fastapi.tiangolo.com/),
+  [Litestar](https://docs.litestar.dev/), or
+  [Quart](https://quart.palletsprojects.com/)
+- **gRPC** via [grpcio](https://grpc.io/docs/languages/python/) with
+  server reflection (compatible with
+  [grpcui](https://github.com/fullstorydev/grpcui) and
+  [grpcurl](https://github.com/fullstorydev/grpcurl))
+
+Both servers run in parallel: REST on `:8080`, gRPC on `:50051`.
 
 **This sample is designed to be self-contained and copyable as a template
-for your own Genkit + ASGI projects.**
+for your own Genkit projects.**
 
 ## Genkit Features Demonstrated
 
@@ -16,32 +24,41 @@ for your own Genkit + ASGI projects.**
 | **Flows** | `@ai.flow()` | `tell_joke`, `translate_text`, `describe_image`, etc. |
 | **Tools** | `@ai.tool()` | `get_current_time` — model-callable function |
 | **Structured output** | `Output(schema=...)` | `/translate`, `/generate-character`, `/generate-code` |
-| **Streaming (raw)** | `ai.generate_stream()` | `/tell-joke/stream` via SSE |
+| **Streaming (REST)** | `ai.generate_stream()` | `/tell-joke/stream` via SSE |
 | **Streaming (flow)** | `flow.stream()` | `/tell-story/stream` via SSE |
+| **Streaming (gRPC)** | server-side streaming | `TellStory` RPC → `stream StoryChunk` |
 | **Multimodal input** | `Message` + `MediaPart` | `/describe-image` — image URL → text |
 | **System prompts** | `system=` parameter | `/chat` — pirate captain persona |
 | **Dotprompt** | `ai.prompt()` | `/review-code` — .prompt file with template + schema |
 | **Traced steps** | `ai.run()` | `sanitize-input` sub-span inside `translate_text` |
 | **ASGI server** | `--server` CLI | granian (default, Rust) or uvicorn + uvloop |
 | **Framework choice** | `--framework` CLI | FastAPI (default), Litestar, or Quart |
+| **gRPC server** | `grpc.aio` | All flows exposed as gRPC RPCs with reflection |
 
 ## Architecture
 
 ```
                         ┌──────────────┐
                    ┌───▶│   FastAPI    │───┐
-┌──────────────┐   │    └──────────────┘   │    ┌──────────────┐
-│  HTTP Client │───┤                       ├───▶│  Genkit Flow │
-│  (curl, etc.)│   │    ┌──────────────┐   │    │  ai.generate │
-└──────────────┘   └───▶│   Litestar   │───┘    └──────┬───────┘
-                        └──────────────┘               │
-                     --framework selects one    ┌──────┴───────┐
-                                                │  Gemini API  │
-                        ┌──────────────┐        └──────────────┘
+┌──────────────┐   │    └──────────────┘   │
+│  HTTP Client │───┤    ┌──────────────┐   │    ┌──────────────┐
+│  (curl, etc.)│   └───▶│   Litestar   │───┼───▶│  Genkit Flow │
+└──────────────┘        └──────────────┘   │    │  ai.generate │
+                     --framework selects   │    └──────┬───────┘
+                     one REST adapter      │           │
+┌──────────────┐                           │    ┌──────┴───────┐
+│  gRPC Client │───────────────────────────┘    │  Gemini API  │
+│  (grpcurl,   │    gRPC server :50051          └──────────────┘
+│   grpcui)    │    (reflection enabled)
+└──────────────┘
+                        ┌──────────────┐
                         │  Genkit DevUI│
                         │    :4000     │  (dev mode only)
                         └──────────────┘
 ```
+
+Both REST and gRPC endpoints call the **same** Genkit flows, so traces,
+metrics, and the DevUI work identically regardless of protocol.
 
 ## Module Structure
 
@@ -57,14 +74,20 @@ src/
 │   ├── fastapi_app.py   — FastAPI app factory + routes
 │   ├── litestar_app.py  — Litestar app factory + routes
 │   └── quart_app.py     — Quart app factory + routes
+├── generated/           — Protobuf + gRPC stubs (auto-generated)
+│   ├── genkit_sample_pb2.py
+│   └── genkit_sample_pb2_grpc.py
+├── grpc_server.py       — gRPC service implementation
 ├── logging.py           — Structured logging (Rich + structlog)
 ├── main.py              — CLI entry point
 ├── schemas.py           — Pydantic input/output models
 ├── server.py            — ASGI server helpers (uvicorn / granian)
 └── telemetry.py         — OpenTelemetry OTLP instrumentation
+protos/
+└── genkit_sample.proto  — gRPC service definition
 ```
 
-## Endpoints
+## REST Endpoints (`:8080`)
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -79,6 +102,26 @@ src/
 | `POST` | `/chat` | Pirate captain persona (system prompt) |
 | `GET`  | `/health` | Health check |
 | `GET`  | `/docs` | Swagger UI (FastAPI), Schema (Litestar), or N/A (Quart) |
+
+## gRPC Endpoints (`:50051`)
+
+Every gRPC RPC calls the same Genkit flow as the REST endpoint above.
+The service is defined in `protos/genkit_sample.proto`.
+
+| RPC | Type | Description |
+|-----|------|-------------|
+| `Health` | Unary | Health check |
+| `TellJoke` | Unary | Generate a joke |
+| `TranslateText` | Unary | Structured translation with tool use |
+| `DescribeImage` | Unary | Multimodal — describe an image from URL |
+| `GenerateCharacter` | Unary | Structured RPG character generation |
+| `PirateChat` | Unary | Pirate captain persona (system prompt) |
+| `TellStory` | Server streaming | Stream a story chunk-by-chunk |
+| `GenerateCode` | Unary | Generate code (structured output) |
+| `ReviewCode` | Unary | Code review via Dotprompt |
+
+gRPC reflection is enabled, so `grpcui` and `grpcurl` can discover
+methods without a `.proto` file.
 
 ## Setup
 
@@ -118,16 +161,18 @@ For deployed environments, use the platform's native secrets instead
 ## Run Locally (Dev Mode)
 
 ```bash
-./run.sh                            # FastAPI + granian (default)
-./run.sh --framework litestar       # Litestar + granian
-./run.sh --framework quart          # Quart + granian
-./run.sh --server uvicorn           # FastAPI + uvicorn
-./run.sh --server hypercorn         # FastAPI + hypercorn
-./run.sh --framework quart --server hypercorn  # Quart + hypercorn
+./run.sh                            # FastAPI + granian + gRPC (default)
+./run.sh --framework litestar       # Litestar + granian + gRPC
+./run.sh --framework quart          # Quart + granian + gRPC
+./run.sh --server uvicorn           # FastAPI + uvicorn + gRPC
+./run.sh --server hypercorn         # FastAPI + hypercorn + gRPC
+./run.sh --no-grpc                  # REST only, no gRPC server
+./run.sh --grpc-port 50052          # Custom gRPC port
 ```
 
 This starts:
-- **ASGI app** (via granian) on `http://localhost:8080` — your API server
+- **REST API** (via granian) on `http://localhost:8080` — your ASGI server
+- **gRPC server** on `localhost:50051` — reflection enabled for grpcui/grpcurl
 - **Genkit DevUI** on `http://localhost:4000` — flow debugging
 - **Swagger UI** auto-opens in your browser at `http://localhost:8080/docs`
 
@@ -142,11 +187,13 @@ python -m src [OPTIONS]
 | `--framework {fastapi,litestar,quart}` | `fastapi` | ASGI framework to use |
 | `--server {granian,uvicorn,hypercorn}` | `granian` | ASGI server to use |
 | `--env ENV` | *(none)* | Load `.<ENV>.env` on top of `.env` (e.g. `--env staging`) |
-| `--port PORT` | `$PORT` or `8080` | Port to listen on |
+| `--port PORT` | `$PORT` or `8080` | REST API port |
+| `--grpc-port PORT` | `$GRPC_PORT` or `50051` | gRPC server port |
+| `--no-grpc` | *(off)* | Disable the gRPC server (REST only) |
 | `--no-telemetry` | *(off)* | Disable all telemetry export |
 | `--otel-endpoint URL` | *(none)* | OpenTelemetry collector endpoint |
 | `--otel-protocol` | `http/protobuf` | OTLP export protocol |
-| `--otel-service-name` | `genkit-asgi-hello` | Service name in traces |
+| `--otel-service-name` | `genkit-endpoints-hello` | Service name in traces |
 
 **Configuration priority** (highest wins):
 
@@ -215,8 +262,8 @@ python -m src
 
 | Mode | `GENKIT_ENV` | Servers |
 |------|-------------|----------|
-| Development | `dev` | ASGI app `:8080` + DevUI `:4000` |
-| Production | unset / any other value | ASGI app `:8080` only |
+| Development | `dev` | REST `:8080` + gRPC `:50051` + DevUI `:4000` |
+| Production | unset / any other value | REST `:8080` + gRPC `:50051` |
 
 ## Test the API
 
@@ -341,9 +388,9 @@ curl -X POST http://localhost:8080/review-code \
 curl http://localhost:8080/health
 ```
 
-### Run all tests
+### Run REST tests
 
-With the server running, exercise all endpoints at once:
+With the server running, exercise all REST endpoints at once:
 
 ```bash
 ./test_endpoints.sh
@@ -355,6 +402,52 @@ Test against a deployed instance:
 BASE_URL=https://my-app.run.app ./test_endpoints.sh
 ```
 
+### Test gRPC endpoints
+
+Install `grpcurl` and `grpcui`:
+
+```bash
+brew install grpcurl grpcui    # macOS
+# or: go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest
+# or: go install github.com/fullstorydev/grpcui/cmd/grpcui@latest
+```
+
+**Interactive web UI** (like Swagger UI, but for gRPC):
+
+```bash
+grpcui -plaintext localhost:50051
+```
+
+**CLI testing** with `grpcurl`:
+
+```bash
+# List services
+grpcurl -plaintext localhost:50051 list
+
+# Describe the service
+grpcurl -plaintext localhost:50051 describe genkit.sample.v1.GenkitService
+
+# Call a unary RPC
+grpcurl -plaintext -d '{"name": "Waffles"}' \
+  localhost:50051 genkit.sample.v1.GenkitService/TellJoke
+
+# Server-streaming RPC
+grpcurl -plaintext -d '{"topic": "a robot learning to paint"}' \
+  localhost:50051 genkit.sample.v1.GenkitService/TellStory
+```
+
+**Run all gRPC tests** (automated):
+
+```bash
+./test_grpc_endpoints.sh
+```
+
+**Run both REST + gRPC tests:**
+
+```bash
+just test-all
+```
+
 ## Deploy
 
 Each platform has a ready-to-use deployment script. All require
@@ -364,35 +457,41 @@ A [`justfile`](https://github.com/casey/just) is included for convenience.
 Run `just` to see all available commands:
 
 ```
-just                    # Show all commands
-just dev                # Start app + Jaeger (auto-installs podman)
-just dev-litestar       # Same, with Litestar framework
-just dev-quart          # Same, with Quart framework
-just stop               # Stop everything (app, DevUI, Jaeger)
-just test               # Run pytest (unit + telemetry)
-just deploy-cloudrun    # Deploy to Cloud Run
-just deploy-appengine   # Deploy to App Engine
-just deploy-firebase    # Deploy via Firebase Hosting + Cloud Run
-just deploy-flyio       # Deploy to Fly.io
-just deploy-aws         # Deploy to AWS App Runner
-just deploy-azure       # Deploy to Azure Container Apps
-just lint               # Shellcheck all scripts
-just fmt                # Format Python code
-just clean              # Remove build artifacts
+just                        # Show all commands
+just dev                    # Start app + Jaeger (auto-installs podman)
+just dev-litestar           # Same, with Litestar framework
+just dev-quart              # Same, with Quart framework
+just stop                   # Stop everything (app, gRPC, DevUI, Jaeger)
+just test                   # Run pytest (unit + telemetry)
+just test-endpoints         # REST integration tests
+just test-grpc-endpoints    # gRPC integration tests
+just test-all               # Both REST + gRPC tests
+just proto                  # Regenerate gRPC stubs from .proto
+just grpcui                 # Open grpcui web UI
+just grpc-list              # List gRPC services via reflection
+just deploy-cloudrun        # Deploy to Cloud Run
+just deploy-appengine       # Deploy to App Engine
+just deploy-firebase        # Deploy via Firebase Hosting + Cloud Run
+just deploy-flyio           # Deploy to Fly.io
+just deploy-aws             # Deploy to AWS App Runner
+just deploy-azure           # Deploy to Azure Container Apps
+just lint                   # Shellcheck all scripts
+just fmt                    # Format Python code
+just clean                  # Remove build artifacts
 ```
 
 ### Container (podman or docker)
 
 ```bash
 # Build the image (podman preferred; replace with `docker` if needed)
-podman build -t genkit-asgi .
+podman build -t genkit-endpoints .
 
-# Run locally
-podman run -p 8080:8080 -e GEMINI_API_KEY=$GEMINI_API_KEY genkit-asgi
+# Run locally (expose both REST and gRPC ports)
+podman run -p 8080:8080 -p 50051:50051 -e GEMINI_API_KEY=$GEMINI_API_KEY genkit-endpoints
 
 # Push to a registry (e.g. Google Artifact Registry)
-podman tag genkit-asgi us-docker.pkg.dev/PROJECT/REPO/genkit-asgi
-podman push us-docker.pkg.dev/PROJECT/REPO/genkit-asgi
+podman tag genkit-endpoints us-docker.pkg.dev/PROJECT/REPO/genkit-endpoints
+podman push us-docker.pkg.dev/PROJECT/REPO/genkit-endpoints
 ```
 
 ### Google Cloud Run
@@ -531,16 +630,16 @@ Quart) are instrumented via OpenTelemetry:
 
 ```bash
 # GCP telemetry
-pip install "web-asgi-hello[gcp]"
+pip install "web-endpoints-hello[gcp]"
 
 # AWS telemetry
-pip install "web-asgi-hello[aws]"
+pip install "web-endpoints-hello[aws]"
 
 # Azure telemetry
-pip install "web-asgi-hello[azure]"
+pip install "web-endpoints-hello[azure]"
 
 # Generic OTLP (Honeycomb, Datadog, Jaeger, etc.)
-pip install "web-asgi-hello[observability]"
+pip install "web-endpoints-hello[observability]"
 ```
 
 ### Local Tracing with Jaeger
@@ -600,13 +699,15 @@ This sample is designed to be self-contained. To use it as a starting point:
 
 ```bash
 # Copy the sample
-cp -r web-asgi-hello my-project
+cp -r web-endpoints-hello my-project
 cd my-project
 
 # Update pyproject.toml with your project name
 # Update the Genkit flows in src/flows.py
 # Update schemas in src/schemas.py
 # Update routes in src/frameworks/fastapi_app.py or litestar_app.py
+# Update protos/genkit_sample.proto and regenerate stubs:
+#   ./scripts/generate_proto.sh
 
 # Install dependencies and run
 uv sync
@@ -659,7 +760,18 @@ from the genkit repo are required.
     8080), making it compatible with Cloud Run, App Engine, and any
     Docker-based platform.
 
+11. **gRPC server** — A parallel `grpc.aio` server exposes the same flows
+    as gRPC RPCs (defined in `protos/genkit_sample.proto`). Each RPC
+    method in `src/grpc_server.py` converts the protobuf request to
+    a Pydantic model, calls the flow, and converts the result back.
+    Server-side streaming (`TellStory`) yields `StoryChunk` messages
+    as the flow streams chunks via `ctx.send_chunk()`.
+
+12. **gRPC reflection** — The server registers with the gRPC reflection
+    service, so tools like `grpcui` (web UI) and `grpcurl` (CLI) can
+    discover and test all RPCs without needing the `.proto` file.
+
 The key insight is that Genkit flows are just async functions — you can
-`await` them from any ASGI framework. The framework adapter pattern
-(`src/frameworks/`) makes it trivial to support multiple frameworks with
-shared flow logic.
+`await` them from any framework, whether ASGI or gRPC. The framework
+adapter pattern (`src/frameworks/`) and `src/grpc_server.py` are thin
+wrappers around the same flow functions in `src/flows.py`.

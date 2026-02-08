@@ -14,11 +14,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Multi-stage Dockerfile for deploying the Genkit + ASGI sample (FastAPI / Litestar).
+# Multi-stage Dockerfile for deploying the Genkit endpoints sample (REST + gRPC).
 #
 # Usage (podman preferred, docker also works):
-#   podman build -t genkit-asgi .
-#   podman run -p 8080:8080 -e GEMINI_API_KEY=<key> genkit-asgi
+#   podman build -t genkit-endpoints .
+#   podman run -p 8080:8080 -p 50051:50051 -e GEMINI_API_KEY=<key> genkit-endpoints
 #
 # The app listens on $PORT (default 8080), which is the convention for
 # Cloud Run, App Engine Flex, and other PaaS platforms.
@@ -52,14 +52,16 @@ COPY --from=builder /app/.venv /app/.venv
 # Add the venv to PATH so `python` resolves to the venv's Python.
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Copy application code and prompt files.
+# Copy application code, prompt files, and proto definitions.
 COPY src/ ./src/
 COPY prompts/ ./prompts/
+COPY protos/ ./protos/
 
 # Cloud Run / App Engine set PORT; default to 8080.
 ENV PORT=8080
+ENV GRPC_PORT=50051
 
-EXPOSE 8080
+EXPOSE 8080 50051
 
 # Run the application. Defaults to granian; use --server uvicorn for uvicorn.
 CMD ["python", "src/main.py"]

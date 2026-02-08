@@ -2,14 +2,15 @@
 # Copyright 2026 Google LLC
 # SPDX-License-Identifier: Apache-2.0
 
-# Setup script for the web-asgi-hello sample
-# ============================================
+# Setup script for the web-endpoints-hello sample
+# =================================================
 #
 # Installs all development tools needed to run this sample:
 #   - uv (Python package manager)
 #   - just (command runner)
 #   - podman (container runtime for Jaeger)
 #   - genkit CLI (Genkit Developer UI)
+#   - grpcurl + grpcui (gRPC testing tools)
 #
 # Usage:
 #   ./setup.sh          # Install everything
@@ -108,8 +109,8 @@ _install_genkit() {
 # ── Main ──────────────────────────────────────────────────────────────
 
 echo ""
-echo -e "${BLUE}web-asgi-hello — Development Setup${NC}"
-echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo -e "${BLUE}web-endpoints-hello — Development Setup${NC}"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 
 if $CHECK_ONLY; then
@@ -135,6 +136,12 @@ _install_genkit || all_ok=false
 
 # 5. shellcheck — script linting (optional)
 _install_brew_package shellcheck || true
+
+# 6. grpcurl — gRPC CLI testing tool (optional)
+_install_brew_package grpcurl || true
+
+# 7. grpcui — gRPC web UI testing tool (optional)
+_install_brew_package grpcui || true
 
 echo ""
 

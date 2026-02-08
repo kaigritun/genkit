@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Pytest configuration for web-asgi-hello tests.
+"""Pytest configuration for web-endpoints-hello tests.
 
 Handles two concerns:
 1. Path setup — adds the sample root to sys.path so ``from src.app_init
@@ -27,7 +27,7 @@ Handles two concerns:
 import sys
 from pathlib import Path
 
-# Add the sample root (web-asgi-hello/) to sys.path so tests can
+# Add the sample root (web-endpoints-hello/) to sys.path so tests can
 # import ``src.*`` whether pytest runs from py/ or from the sample dir.
 _SAMPLE_ROOT = str(Path(__file__).resolve().parent.parent)
 if _SAMPLE_ROOT not in sys.path:

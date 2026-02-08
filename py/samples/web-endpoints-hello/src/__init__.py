@@ -14,9 +14,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""ASGI framework adapters.
+"""Genkit endpoints demo — REST (ASGI) + gRPC.
 
-Each sub-module provides a ``create_app()`` factory that returns an ASGI
-application with all Genkit flow endpoints registered.  The active
-framework is selected at startup via ``--framework=fastapi|litestar|quart``.
+Supports FastAPI, Litestar, and Quart as REST frameworks, plus a gRPC
+server running in parallel.  Select the REST framework with
+``--framework=fastapi|litestar|quart``.
+
+Use ``python -m src`` to start both servers.
 """

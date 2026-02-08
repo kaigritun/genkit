@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Unit tests for the Genkit + ASGI sample endpoints (FastAPI).
+"""Unit tests for the Genkit endpoints sample (FastAPI REST).
 
 Uses httpx.AsyncClient with FastAPI's TestClient pattern to test all
 endpoints without needing a running server or real Gemini API calls.
@@ -22,7 +22,7 @@ All Genkit AI calls are mocked to return deterministic responses.
 
 Run with::
 
-    cd py/samples/web-asgi-hello
+    cd py/samples/web-endpoints-hello
     uv run pytest tests/ -v
 """
 

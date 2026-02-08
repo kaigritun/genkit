@@ -26,7 +26,7 @@ This directory contains sample applications demonstrating various Genkit feature
 │   │   hello                          │      WEB FRAMEWORKS (web-*)                      │
 │   │ provider-mistral-hello           │      ──────────────────────────                  │
 │   │ provider-huggingface-hello       │      ┌──────────────────────────────────┐        │
-│   │ provider-observability-hello     │      │ web-asgi-hello                   │        │
+│   │ provider-observability-hello     │      │ web-endpoints-hello              │        │
 │   │ provider-vertex-ai-model-garden  │      │ web-flask-hello                  │        │
 │   │ provider-vertex-ai-rerank-eval    │      │ web-multi-server                 │        │
 │   │ provider-firestore-retriever     │      │ web-short-n-long                 │        │
@@ -111,7 +111,7 @@ cd py/samples/<sample-name>
 
 | Sample | Features | Description |
 |--------|----------|-------------|
-| **web-asgi-hello** | FastAPI, Litestar, Quart | ASGI endpoints with multi-cloud deploy, auto-telemetry |
+| **web-endpoints-hello** | FastAPI, Litestar, Quart, gRPC | REST + gRPC endpoints with multi-cloud deploy, auto-telemetry |
 | **web-flask-hello** | Flask | Flask HTTP endpoints with Genkit |
 | **web-multi-server** | Litestar, Starlette | Multiple Genkit servers |
 | **web-short-n-long** | ASGI | ASGI deployment with long-running flows |
